@@ -35,6 +35,10 @@ class EditorialReport:
     pages_filled: int = 0
     ci_used: float = 0.0
     ci_available: float = 0.0
+    #: pages the copy needs, which may exceed the template's eight
+    pages_required: int = 0
+    template_pages: int = 0
+    continuations: list[str] = field(default_factory=list)
     total_score: float = 0.0
     improvements: int = 0
     rejections: dict[str, int] = field(default_factory=dict)
@@ -158,6 +162,9 @@ def build(session: Session, *, edition_date: dt.date | None = None,
     report.pages_filled = plan.pages_filled
     report.ci_used = plan.ci_used
     report.ci_available = plan.ci_available
+    report.pages_required = plan.pages_required
+    report.template_pages = len(pages)
+    report.continuations = plan.continuations
     report.total_score = plan.total_score
     report.improvements = plan.improvements
 

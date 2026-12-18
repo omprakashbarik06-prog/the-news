@@ -36,7 +36,7 @@ class CopyReport:
     long: int = 0
     #: slots whose copy is longer than the space allotted, with the inches needed
     need_space: list[str] = field(default_factory=list)
-    #: slots that had to be trimmed because the story cannot fit any page at all
+    #: slots whose copy is longer than the slot; never trimmed, always reported
     trimmed: list[str] = field(default_factory=list)
     removed: dict[str, int] = field(default_factory=dict)
     changes: dict[str, int] = field(default_factory=dict)
@@ -123,19 +123,15 @@ def build(session: Session, *, edition_date: dt.date | None = None,
         reserve = _reserve_paragraphs(session, story.id if story else 0,
                                       article.id if article else None)
 
-        # Preserve by default: the story keeps its words and the slot is sized to
-        # it. The one exception is a story that cannot fit the paper at all - a
-        # 3,942-word live blog needs 112 column inches and an A3 page has about
-        # 95, so no slot can hold it whole. Trimming that is what a sub-editor
-        # does; printing 113 inches of it is not an option.
+        # The operator's rule, absolute: the story is never trimmed. Every word
+        # the publisher wrote is set, and the slot is expected to be sized to it.
+        # If that overflows the page, the run says so by name and the composer
+        # deals with it - it does not quietly lose the end of the story.
         needed_ci = sum(len(p.split()) for p in styled.paragraphs) / max(wpc, 1)
-        fits = needed_ci <= slot.target_ci * 1.15
-        if not fits and trim:
-            pass
-        elif not fits:
+        if needed_ci > slot.target_ci * 1.15:
             report.trimmed.append(
-                f"p{slot.page} s{slot.slot}: {needed_ci:.0f} ci of copy trimmed to "
-                f"{slot.target_ci:.0f} ci - it cannot fit any page whole")
+                f"p{slot.page} s{slot.slot}: copy needs {needed_ci:.0f} ci, "
+                f"slot has {slot.target_ci:.0f} ci - NOT trimmed, the slot must grow")
         fitted = fit_copy(
             styled.paragraphs, slot.target_ci,
             words_per_column_inch=wpc,
@@ -143,7 +139,7 @@ def build(session: Session, *, edition_date: dt.date | None = None,
             overflow_accept=float(fit_cfg.get("overflow_accept", 0.03)),
             protect_first=int(fit_cfg.get("protect_first", 2)),
             reserve=reserve,
-            preserve=fits and not trim,
+            preserve=not trim,
         )
 
         body = "\n\n".join(fitted.paragraphs)

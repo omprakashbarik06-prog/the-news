@@ -811,12 +811,21 @@ def cmd_editorial(args: argparse.Namespace) -> int:
     print(f"{report.candidates} stories in, {report.filtered_out} filtered out, "
           f"{report.placed} placed")
     print(f"  pages filled : {report.pages_filled}")
+    if report.pages_required > report.template_pages:
+        print(f"  pages needed : {report.pages_required} "
+              f"(template {report.template_pages} - long copy continues on the next page)")
+    else:
+        print(f"  pages needed : {report.pages_required} of {report.template_pages}")
     print(f"  column inches: {report.ci_used:.0f} of {report.ci_available:.0f}")
     print(f"  total score  : {report.total_score:.2f}  (swaps: {report.improvements})")
     if report.rejections:
         print("  not in the paper, by reason:")
         for reason, count in sorted(report.rejections.items(), key=lambda kv: -kv[1]):
             print(f"    {reason:34} {count}")
+    if report.continuations:
+        print("  copy that continues onto the next page:")
+        for line in report.continuations[:6]:
+            print(f"    {line}")
     if report.plan:
         print("\n  page 1:")
         for line in report.plan:

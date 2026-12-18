@@ -182,3 +182,19 @@ def test_the_copy_is_left_whole_by_default():
     assert not out.cuts
     assert out.need_space if hasattr(out, "need_space") else True
     assert out.composer_notes and "grow the slot" in out.composer_notes[0]
+
+
+def test_a_story_longer_than_its_slot_is_never_trimmed():
+    """The operator's rule: the article is set as written, whatever the slot says.
+
+    A 900-word story in a 200-word slot keeps all 900 words and the run reports
+    that the slot must grow. Nothing is dropped, ever.
+    """
+    body = [f"Paragraph {i} of the story with its own facts and figures."
+            for i in range(1, 50)]
+    words = sum(len(p.split()) for p in body)
+
+    out = fit(body, 6)                      # 210 words of space, ~470 of copy
+    assert out.words == words
+    assert out.cuts == []
+    assert out.composer_notes and "grow the slot" in out.composer_notes[0]

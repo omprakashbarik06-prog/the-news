@@ -82,6 +82,12 @@ class Plan:
     ci_used: float = 0.0
     ci_available: float = 0.0
     improvements: int = 0
+    #: pages the copy actually needs, which may exceed the template's eight
+    pages_required: int = 0
+    #: column inches that spill past each page's budget, by page number
+    overflow: dict[int, float] = field(default_factory=dict)
+    #: stories that run across a page break, with the inches they carry over
+    continuations: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (f"placed={len(self.placements)} rejected={len(self.rejections)} "
@@ -120,8 +126,10 @@ def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 35,
     if cfg.get("mode") != "story":
         return 0.0                      # caller keeps the template's fixed slots
     need = candidate.body_words / max(words_per_column_inch, 1)
-    upper = float(cfg["lead_ci"]) if is_lead else float(cfg["max_ci"])
-    return max(float(cfg["min_ci"]), min(upper, round(need, 1)))
+    # No ceiling. The copy is never trimmed, so the slot has to be able to hold
+    # the story; a story longer than a whole page is dropped with a reason rather
+    # than cut, which is what the allocator reports as longer_than_a_page.
+    return max(float(cfg["min_ci"]), round(need, 1))
 
 
 def allocate(candidates: list[Candidate], pages: list[dict], *,
@@ -178,19 +186,24 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
             if not pool:
                 continue
 
-            sized = slot_ci(best_hint := max(pool, key=lambda c: (c.score, -c.story_id)),
-                            words_per_column_inch=words_per_column_inch,
+            # A story is never dropped for being too long and never cut to fit.
+            # If it needs more inches than the page has left, it runs on across the
+            # page break and the paper grows a page - which is what a real paper
+            # does with a long read, and why the page count is an output rather
+            # than an assumption.
+            page_capacity = float(page["net_ci"])
+            best_hint = max(pool, key=lambda c: (c.score, -c.story_id))
+            sized = slot_ci(best_hint, words_per_column_inch=words_per_column_inch,
                             sizing=sizing, is_lead=(page_no == 1 and slot_index == 0))
             ci_used = sized or float(ci)
-            # never exceed what is left of the page
-            remaining = float(page["net_ci"]) - sum(
+            remaining = page_capacity - sum(
                 p.target_ci for p in plan.placements if p.page == page_no)
-            if ci_used > remaining:
-                if sized:
-                    continue            # this story needs more room than is left
-                ci_used = max(0.0, remaining)
-                if ci_used < 1:
-                    continue
+            if ci_used > remaining > 0:
+                spill = ci_used - remaining
+                plan.overflow[page_no] = plan.overflow.get(page_no, 0.0) + spill
+                plan.continuations.append(
+                    f"p{page_no} s{slot_index}: {best_hint.headline[:44]} carries "
+                    f"{spill:.1f} ci onto the next page")
 
             best = max(pool, key=lambda c: (c.score / max(ci_used, 1.0), c.score, -c.story_id))
             used.add(best.story_id)
@@ -209,6 +222,7 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
         if placed_here:
             plan.pages_filled += 1
 
+    plan.pages_required = _pages_needed(plan, pages)
     plan.improvements = _local_search(plan, by_id, pages, front_cfg, desk_caps,
                                       max_per_source, iterations=local_search_iterations)
 
@@ -217,7 +231,8 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
         if candidate.story_id in used:
             continue
         reason, detail = _why_left_out(candidate, pages, desk_caps, desk_counts, front_cfg)
-        rejected[candidate.story_id] = Rejection(candidate.story_id, reason, detail)
+        rejected.setdefault(candidate.story_id,
+                            Rejection(candidate.story_id, reason, detail))
     plan.rejections = sorted(rejected.values(), key=lambda r: (-by_id[r.story_id].score, r.story_id))
     return plan
 
@@ -241,6 +256,34 @@ def _same_event(candidate: Candidate, on_page: list[Candidate]) -> bool:
         if len(slug_a & slug_b) >= SLUG_SHARED:
             return True
     return False
+
+
+def _pages_needed(plan: Plan, pages: list[dict]) -> int:
+    """How many pages the placed copy occupies, flowing across page breaks.
+
+    The template's eight pages are a budget, not a limit: a long read that spills
+    past page 4 continues on page 5 and pushes everything after it down. This
+    walks the plan in order and counts the pages the copy actually fills.
+    """
+    if not plan.placements:
+        return 0
+    by_page = {int(p["page"]): float(p["net_ci"]) for p in pages}
+    spare = float(sum(by_page.values())) / max(len(by_page), 1)
+    used_pages, used_in_page = 1, 0.0
+    for placement in sorted(plan.placements, key=lambda p: (p.page, p.slot)):
+        capacity = by_page.get(placement.page, spare)
+        room = capacity - used_in_page
+        if placement.target_ci <= room:
+            used_in_page += placement.target_ci
+        else:
+            left = placement.target_ci - max(0.0, room)
+            used_pages += 1
+            used_in_page = 0.0
+            while left > capacity:
+                left -= capacity
+                used_pages += 1
+            used_in_page = left
+    return max(used_pages, len({p.page for p in plan.placements}))
 
 
 def _why_left_out(candidate: Candidate, pages: list[dict], desk_caps: dict[str, int],

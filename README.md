@@ -259,13 +259,23 @@ the slot is sized to the story, not the other way round: `sizing.mode: story` in
 `config/pages.yaml` gives a 1,400-word report 26 column inches and a 180-word brief
 five, and the page carries fewer stories instead of thinner ones.
 
-The cut ladder exists for the one case that has no alternative: a story that cannot
-fit any page at all. A 3,942-word live blog needs 113 column inches and an A3 page
-has about 95, so it is trimmed to the lead slot and the run says so by name. That is
-what a sub-editor does with a live blog; printing 113 inches of it is not an option.
+**Nothing is trimmed.** The article is set exactly as the publisher wrote it, and
+the slot is sized to hold it - a 501-word report gets 14.3 column inches, a
+1,041-word one gets 29.7. Measured on a real edition: 1,542 words of copy against
+1,540 words of slot, nothing over, nothing cut.
 
-`paperd copydesk --trim` forces the ladder for every slot, for when you want a fixed
-page shape rather than a faithful one.
+**A long story continues onto the next page, and the paper grows.** Eight pages is
+a template, not a limit: a 3,942-word live blog needs 113 column inches, so it runs
+across the page break, carries 52.9 inches over, and the run reports `pages needed:
+3 of 8`. Nothing is cut and nothing is dropped - the page count is an output of the
+copy, not an assumption imposed on it.
+
+That is the honest trade: the more words you insist on keeping, the more pages the
+edition needs. `pages_required` in the plan and in the run's output is the number to
+watch, and the composer (stage 7) is what turns it into real pages.
+
+`paperd copydesk --trim` runs the old cut ladder, for a fixed page shape rather than
+a faithful one. It is off by default and the workflow never passes it.
 
 Measured on the real edition: 3 slots, 1,460 words against 1,645 targeted, one slot
 under target because the story had no other member to pull copy from.

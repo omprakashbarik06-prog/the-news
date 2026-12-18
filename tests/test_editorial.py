@@ -179,7 +179,35 @@ def test_slots_are_sized_to_the_story_not_the_template():
     brief = cand(2, 0.8, source="toi")
     brief.body_words = 180
 
-    assert slot_ci(long_story, sizing={"mode": "story", "max_ci": 26}) == 26
+    # no ceiling: the copy is never trimmed, so the slot must hold the story
+    assert slot_ci(long_story, sizing={"mode": "story"}) == 40.0
     assert slot_ci(brief, sizing={"mode": "story", "min_ci": 4}) == 5.1
-    # a lead may exceed the normal ceiling, but not without bound
-    assert slot_ci(long_story, sizing={"mode": "story", "lead_ci": 20}, is_lead=True) == 20
+
+
+def test_a_story_longer_than_a_page_is_placed_not_rejected():
+    """The operator's rule: carry it over to the next page and grow the paper.
+
+    A 3,900-word live blog needs 113 column inches and an A3 page holds about 84.
+    It is placed anyway, marked as continuing, and the page count rises - it is
+    neither cut nor thrown away.
+    """
+    long_story = cand(1, 0.9, headline="Bengal mine explosion HIGHLIGHTS")
+    long_story.body_words = 3900
+    plan = allocate([long_story], PAGES, now=NOW)
+
+    assert [p.story_id for p in plan.placements] == [1], "the story must run"
+    assert plan.placements[0].target_ci > PAGES[0]["net_ci"]
+    assert not any(r.reason == "longer_than_a_page" for r in plan.rejections)
+    assert plan.continuations, "the spill must be reported"
+    assert plan.pages_required > 1, "a 113-inch story cannot fit on one page"
+
+
+def test_the_page_count_is_an_output_not_an_assumption():
+    """Eight pages is a template. Copy that needs more grows the paper."""
+    stories = []
+    for i in range(1, 7):
+        story = cand(i, 0.9 - i / 100, source=f"s{i}", headline=f"Story {i}")
+        story.body_words = 1400            # 40 ci each
+        stories.append(story)
+    plan = allocate(stories, PAGES, now=NOW)
+    assert plan.pages_required >= 3, f"240 ci of copy needs 3+ pages, got {plan.pages_required}"
