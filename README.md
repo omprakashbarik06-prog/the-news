@@ -56,6 +56,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd doctor [--all] [--json]` | Why each source is or is not answering, by cause, plus coverage |
 | `paperd opml import FILE [--aggregator feedly] [--emit-yaml]` | Bulk-add a Feedly / Inoreader / Ground News OPML export |
 | `paperd cluster [--since 36h] [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 3: group articles into stories, with a corroboration count per story |
+| `paperd enrich [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 4: entities per story, and a new / followup / repeat verdict against the last seven editions |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -147,6 +148,37 @@ and exported 48, so 407 of 727 records reached the editorial stage with no story
 at all - indistinguishable from a genuinely single-source item. `paperd export`
 now counts them and warns; the scheduled workflow keeps both on one `EXPORT_WINDOW`
 variable so they cannot drift apart again.
+
+## Stage 4: entities, and whether it is news today
+
+`paperd enrich` attaches two things to every story: the entities it is about, and
+a novelty verdict against the previous seven editions.
+
+| Verdict | Meaning | What the paper does |
+|---|---|---|
+| `new` | no prior coverage in seven days | prints it |
+| `followup` | covered before, but something changed | prints it, as a follow-up |
+| `repeat` | covered before, nothing changed | drops it |
+
+The point is the third row. Without it the paper reprints yesterday's arrest and
+yesterday's rate decision under a fresh timestamp.
+
+**A follow-up needs evidence, not elapsed time.** A changed figure (a toll, a rate,
+a count), two new named parties, or one new party *plus* a later report. Time alone
+does not qualify - an early version treated "reported more than six hours ago" as a
+development, which turned every next-day repeat into a follow-up and made the one
+verdict this stage exists to produce unreachable. A test now pins that down.
+
+Measured on two real editions built from a 72-hour window (the 17th, then the 18th):
+983 stories in the first, all new; 188 in the second, of which **114 new, 54
+follow-up, 20 repeat**.
+
+**Known limit:** entities come from a regex extractor, not NER, so a title-cased
+headline ("Massive Blast Tears Through Building") yields capitalised common words as
+"names" and can inflate a follow-up. Overlapping phrases are collapsed first
+("indian super", "indian super league", "league" become one), which removed most of
+it. A real NER model is the proper fix, and it is not a dependency this project
+carries.
 
 ## Design decisions
 

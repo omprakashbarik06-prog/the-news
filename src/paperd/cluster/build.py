@@ -39,7 +39,8 @@ class ClusterReport:
                 f"multi-source={self.multi_source} capped={self.capped} largest={self.largest}")
 
 
-def load_views(session: Session, since: dt.datetime | None) -> list[ArticleView]:
+def load_views(session: Session, since: dt.datetime | None,
+               until: dt.datetime | None = None) -> list[ArticleView]:
     query = (
         select(Article, Source.authority)
         .join(Source, Source.id == Article.source_id, isouter=True)
@@ -48,6 +49,8 @@ def load_views(session: Session, since: dt.datetime | None) -> list[ArticleView]
     )
     if since is not None:
         query = query.where(Article.published_at >= since)
+    if until is not None:
+        query = query.where(Article.published_at < until)
     views: list[ArticleView] = []
     for article, authority in session.execute(query).all():
         views.append(ArticleView(
@@ -64,12 +67,13 @@ def load_views(session: Session, since: dt.datetime | None) -> list[ArticleView]
 
 
 def build(session: Session, *, since: dt.datetime | None = None,
+          until: dt.datetime | None = None,
           edition_date: dt.date | None = None, max_members: int = MAX_CLUSTER_MEMBERS,
           dry_run: bool = False) -> ClusterReport:
     if isinstance(edition_date, str):                 # be forgiving at the boundary
         edition_date = dt.date.fromisoformat(edition_date)
     report = ClusterReport(dry_run=dry_run)
-    views = load_views(session, since)
+    views = load_views(session, since, until)
     if not views:
         return report
 

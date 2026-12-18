@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable
 
@@ -51,6 +51,11 @@ class EditorialRecord:
     story_id: int | None = None
     story_headline: str | None = None
     corroboration: int = 1
+    #: stage 4: what the story is about, and whether it is news today
+    story_entities: list[str] = field(default_factory=list)
+    novelty: str | None = None
+    novelty_why: str | None = None
+    previous_story_id: int | None = None
 
 
 def _iso(value: dt.datetime | None) -> str | None:
@@ -89,12 +94,14 @@ def collect_records(
     from paperd.store.models import Story
 
     rows = session.execute(
-        query.add_columns(Story.id, Story.headline, Story.corroboration)
+        query.add_columns(Story.id, Story.headline, Story.corroboration,
+                          Story.entities, Story.novelty, Story.novelty_why, Story.previous_story_id)
         .join(Story, Story.id == Article.story_id, isouter=True)
     ).all()
 
     records: list[EditorialRecord] = []
-    for article, source, story_id, story_headline, corroboration in rows:
+    for (article, source, story_id, story_headline, corroboration,
+         story_entities, novelty, novelty_why, previous_story_id) in rows:
         records.append(
             EditorialRecord(
                 id=article.id,
@@ -125,6 +132,10 @@ def collect_records(
                 story_id=story_id,
                 story_headline=story_headline,
                 corroboration=corroboration if corroboration is not None else 1,
+                story_entities=list(story_entities or []),
+                novelty=novelty,
+                novelty_why=novelty_why,
+                previous_story_id=previous_story_id,
             )
         )
     return records

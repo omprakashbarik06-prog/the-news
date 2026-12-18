@@ -62,7 +62,16 @@ def _add_missing_columns(engine: Engine) -> None:
     """
     from sqlalchemy import inspect, text
 
-    wanted = {"articles": {"story_id": "INTEGER"}}
+    wanted = {
+        "articles": {"story_id": "INTEGER"},
+        "stories": {
+            "entities": "JSON",
+            "novelty": "VARCHAR(16)",
+            "novelty_score": "FLOAT",
+            "novelty_why": "TEXT",
+            "previous_story_id": "INTEGER",
+        },
+    }
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     with engine.begin() as conn:

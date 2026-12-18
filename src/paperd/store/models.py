@@ -279,6 +279,15 @@ class Story(Base):
     member_count: Mapped[int] = mapped_column(Integer, default=1)
     corroboration: Mapped[int] = mapped_column(Integer, default=1)
     joined_by: Mapped[str | None] = mapped_column(String(16), default=None)
+    #: stage 4: rare-first entity list, and the novelty verdict against the last
+    #: seven editions - new | followup | repeat
+    entities: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+    novelty: Mapped[str | None] = mapped_column(String(16), default=None, index=True)
+    novelty_score: Mapped[float] = mapped_column(Float, default=0.0)
+    novelty_why: Mapped[str | None] = mapped_column(Text, default=None)
+    previous_story_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stories.id", ondelete="SET NULL"), default=None
+    )
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: dt.datetime.now(dt.timezone.utc)
     )

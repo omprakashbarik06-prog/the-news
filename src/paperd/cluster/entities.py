@@ -53,6 +53,10 @@ STOP = {
     "mr", "mrs", "ms", "dr", "shri", "smt", "says", "said", "read", "also", "watch",
     "live", "update", "updates", "breaking", "exclusive", "opinion", "editorial",
     "photo", "video", "file", "reuters", "pti", "afp", "ians", "ani",
+    # capitalised because they open a sentence, not because they name anything
+    "according", "however", "meanwhile", "despite", "though", "while", "since",
+    "here", "there", "your", "our", "their", "his", "her", "its", "this", "these",
+    "now", "then", "also", "avoid", "watch", "listen", "explained", "review",
 }
 
 #: Words that are capitalised in headlines but are not entities on their own.

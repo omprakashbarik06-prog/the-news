@@ -730,6 +730,7 @@ def cmd_cluster(args: argparse.Namespace) -> int:
     from paperd.cluster.build import build as build_stories
 
     since = parse_since(args.since) if args.since else None
+    until = parse_since(args.until) if getattr(args, "until", None) else None
     edition_date = None
     if args.edition_date:
         try:
@@ -740,7 +741,7 @@ def cmd_cluster(args: argparse.Namespace) -> int:
     init_db()
     with session_scope() as session:
         report = build_stories(
-            session, since=since, edition_date=edition_date,
+            session, since=since, until=until, edition_date=edition_date,
             max_members=args.max_members, dry_run=args.dry_run,
         )
     if not report.members:
@@ -758,6 +759,35 @@ def cmd_cluster(args: argparse.Namespace) -> int:
         print("\ndry run: nothing written")
     else:
         print(f"\nwrote {report.stories} rows to stories, linked {report.members} articles")
+    return 0
+
+
+def cmd_enrich(args: argparse.Namespace) -> int:
+    """Stage 4: entities and novelty per story."""
+    from paperd.enrich.build import build as build_enrichment
+
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+    init_db()
+    with session_scope() as session:
+        report = build_enrichment(session, edition_date=edition_date, dry_run=args.dry_run)
+    if not report.stories:
+        print("no stories to enrich - run `paperd cluster` first")
+        return 0
+    print(f"enriched {report.stories} stories")
+    print(f"  new      : {report.new}")
+    print(f"  followup : {report.followup}")
+    print(f"  repeat   : {report.repeat}   (dropped by the editorial stage)")
+    print(f"  with entities: {report.with_entities}")
+    for example in report.examples:
+        print(f"    {example}")
+    if args.dry_run:
+        print("\ndry run: nothing written")
     return 0
 
 
@@ -928,10 +958,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     cluster = sub.add_parser("cluster", help="stage 3: group articles into stories")
     cluster.add_argument("--since", default="36h", help="window to cluster (default 36h)")
+    cluster.add_argument("--until", default=None, help="cluster only articles before this moment")
     cluster.add_argument("--edition-date", default=None, help="edition the stories belong to")
     cluster.add_argument("--max-members", type=int, default=40)
     cluster.add_argument("--dry-run", action="store_true")
     cluster.set_defaults(func=cmd_cluster)
+
+    enrich = sub.add_parser("enrich", help="stage 4: entities and novelty per story")
+    enrich.add_argument("--edition-date", default=None, help="edition to enrich (default: all)")
+    enrich.add_argument("--dry-run", action="store_true")
+    enrich.set_defaults(func=cmd_enrich)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")
