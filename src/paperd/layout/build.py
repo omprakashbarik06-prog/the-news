@@ -94,16 +94,30 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
     # there is nothing we are allowed to print - not that the lookup failed.
     for number, (section, copies) in pages.items():
         for copy in copies:
-            row = session.execute(
+            candidates = session.execute(
                 select(Media)
                 .join(Story, Story.representative_id == Media.article_id)
                 .where(Story.id == copy.story_id)
                 .where(Media.local_path.is_not(None))
                 .order_by(Media.width.desc())
-                .limit(1)
-            ).scalars().first()
+                .limit(5)
+            ).scalars().all()
+            # the gate, not just "is there a file": an uncredited picture cannot run,
+            # and neither can the publisher's own social card
+            from paperd.ingest.media import MediaStore
+
+            row = next((m for m in candidates if MediaStore.placeable(m)), None)
             if row is not None:
-                copy.image_path = row.local_path or ""
+                # local_path is relative to the data directory; the renderer needs a
+                # path it can open from anywhere
+                from pathlib import Path as _Path
+
+                from paperd.settings import Settings as _Settings
+
+                media_root = _Path(_Settings().media_dir)
+                stored = _Path(row.local_path or "")
+                resolved = stored if stored.is_absolute() else media_root.parent / stored
+                copy.image_path = str(resolved)
                 copy.image_credit = row.credit or ""
                 copy.image_caption = row.caption or ""
             else:

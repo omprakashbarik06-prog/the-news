@@ -923,6 +923,28 @@ def cmd_layout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_media(args: argparse.Namespace) -> int:
+    """Fetch pictures for articles we already hold, which ingest will not revisit."""
+    import asyncio as _asyncio
+
+    from paperd.ingest.media_backfill import backfill
+    from paperd.store.db import session_scope
+
+    async def _run():
+        with session_scope() as session:
+            return await backfill(session, settings, limit=args.limit,
+                                  dry_run=args.dry_run)
+
+    report = _asyncio.run(_run())
+    print(f"media: {report.summary()}")
+    for err in report.errors[:5]:
+        print(f"  ! {err[:150]}")
+    if report.failed and not report.stored:
+        print("  every picture was refused by the host - run this where the "
+              "publisher's image CDN is reachable")
+    return 0
+
+
 def cmd_autofit(args: argparse.Namespace) -> int:
     """The dynamic handler: place pictures, align, and fill every page."""
     from pathlib import Path
@@ -1223,6 +1245,11 @@ def build_parser() -> argparse.ArgumentParser:
     autofit.add_argument("--out", default="data/pages.json")
     autofit.add_argument("--passes", type=int, default=4)
     autofit.set_defaults(func=cmd_autofit)
+
+    media = sub.add_parser("media", help="fetch pictures for articles already stored")
+    media.add_argument("--limit", type=int, default=200)
+    media.add_argument("--dry-run", action="store_true")
+    media.set_defaults(func=cmd_media)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")

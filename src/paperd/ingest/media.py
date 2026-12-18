@@ -133,6 +133,10 @@ class MediaStore:
         lowered = url.lower()
         if any(host in lowered for host in TRACKER_HOSTS):
             return StoredAsset(url=url, local_path=None, status="skipped")
+        # the publisher's own social card is on every article: do not spend a request
+        # on it, and never let it stand in for a photograph
+        if MediaStore.is_generic(url):
+            return StoredAsset(url=url, local_path=None, status="skipped")
         try:
             response = await self.fetcher.get(url, max_bytes=self.max_bytes)
         except FetchError as exc:
@@ -176,6 +180,14 @@ class MediaStore:
         licence: str | None = None,
     ) -> list[Media]:
         """Download the lead image plus every inline image, and localise the HTML."""
+        # A picture with no credit cannot run, and most publishers do not state one in
+        # the markup. The publication that served it is the honest answer, and it is
+        # what a paper prints for a staff photograph.
+        if not credit:
+            source = getattr(article, "source", None)
+            name = getattr(source, "name", None) if source is not None else None
+            credit = f"Photo: {name}" if name else None
+
         records: list[Media] = []
         seen: set[str] = set()
 
@@ -235,6 +247,16 @@ class MediaStore:
             status=asset.status,
         )
 
+    #: A publisher's own social card or logo appears on every article. Printing it is
+    #: worse than printing nothing, so these never enter the manifest.
+    GENERIC = ("og-image", "og_image", "social", "default-share", "share-image",
+               "placeholder", "logo", "sprite", "favicon", "avatar", "brand")
+
+    @classmethod
+    def is_generic(cls, url: str) -> bool:
+        lowered = url.lower()
+        return any(token in lowered for token in cls.GENERIC)
+
     @staticmethod
     def placeable(media: Media, *, min_width: int = 800, min_ratio: float = 1.2,
                   max_ratio: float = 2.4) -> bool:
@@ -246,6 +268,8 @@ class MediaStore:
         if media.status != "stored" or not media.local_path:
             return False
         if not media.credit:
+            return False
+        if MediaStore.is_generic(media.orig_url or ""):
             return False
         if media.is_chart:
             return True
