@@ -53,6 +53,9 @@ grid:
   columns: 8
   measure_in: 1.60
   gutter_pt: 10
+  #: The gap between one story and the next. 10 pt read as a collision; a broadsheet
+  #: uses about a quarter of an inch, with the rule sitting in the middle of it.
+  story_gap_pt: 24
   baseline_pt: 11.0
 
 # One coherent family: serif for reading, sans for labels, display serif for

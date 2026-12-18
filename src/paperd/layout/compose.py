@@ -252,10 +252,19 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
     for box in page.boxes:
         if not box.image_path:
             continue
+        # The picture spans the box's width and takes its natural height for that
+        # width, capped by the room the page has. The renderer crops to whatever this
+        # ends up being, so the photograph always fills the slot rather than sitting
+        # in it at a smaller size.
         depth = box.ci / max(1, box.cols)
-        width_in = 1.60 * box.cols
+        width_in = (1.60 * box.cols) + (0.14 * max(0, box.cols - 1))
         natural = width_in / 1.5              # a standard 3:2 frame
-        box.image_height_in = round(max(1.8, min(natural, depth * 0.35)), 2)
+        # The picture takes its natural height for the box's width and the COPY moves
+        # over to make room - it continues on the next page, which is what a paper
+        # does. Dropping the picture because the box was already full left pages with
+        # no photograph at all; forcing a thin band into the space left produced
+        # 992 x 130 slivers. Neither is a picture.
+        box.image_height_in = round(min(natural, MAX_PICTURE_IN), 2)
 
     _fill_measure(page, grid)
     page.density = min(1.0, sum(c.ci for c in copies) / max(template.total_capacity, 1))
@@ -306,6 +315,14 @@ def _fill_measure(page: Page, grid: Grid) -> None:
         spare -= 1
 
 
+#: The gap between stories, in inches - the same 20 pt the renderer uses.
+STORY_GAP_IN = 24 / 72
+
+#: A picture below this height is a band, not a photograph.
+MIN_PICTURE_IN = 2.6
+#: ...and above this it starts to crowd the page.
+MAX_PICTURE_IN = 5.2
+
 #: How much of a page the text frame offers, in column inches. The broadsheet is
 #: 21.46 in tall; masthead, folio and foot leave about 19.0 in of frame per column.
 FRAME_CI_PER_COLUMN = 19.0
@@ -355,7 +372,9 @@ def _split_for_continuation(page: Page, grid: Grid) -> tuple[Page, list[Page]]:
     number = page.number
 
     for box in list(page.boxes):
-        capacity_ci = box.cols * FRAME_CI_PER_COLUMN
+        # the picture occupies the top of every column, so the copy has that much
+        # less room before it has to continue
+        capacity_ci = box.cols * (FRAME_CI_PER_COLUMN - box.image_height_in)
         if box.ci <= capacity_ci or not box.text.strip():
             continue
         paras = [p for p in box.text.split("\n\n") if p.strip()]
@@ -431,7 +450,10 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
 
     def spans_for(row: list[Box]) -> list[int] | None:
         """Columns per box: enough that each fits a page, then shared out by copy."""
-        floors = [max(MIN_SPAN, math.ceil((b.ci / FRAME_CI_PER_COLUMN)))
+        # a story with a picture gets at least three columns: at two, a 1.6 in column
+        # pair gives a 240 pt photograph, which reads as a thumbnail on a broadsheet
+        floors = [max(MIN_SPAN, math.ceil((b.ci / FRAME_CI_PER_COLUMN)),
+                      3 if b.image_path else 0)
                   for b in row]
         if sum(floors) > grid.columns:
             return None
@@ -462,7 +484,8 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
             return False
         for box, span in zip(row, spans):
             box.cols = span
-        used += depth_of(row, spans) + 0.2
+        # reserve the same gap the renderer will draw, or the page overfills by a row
+        used += depth_of(row, spans) + STORY_GAP_IN
         row = []
         return True
 

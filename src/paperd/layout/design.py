@@ -46,6 +46,9 @@ class Design:
     colour: dict = field(default_factory=dict)
     folio_format: str = "{city} \u00b7 {section} \u00b7 {page}"
     folio_rule_pt: float = 0.75
+    #: The clear space between one story and the next, in points. Ten read as a
+    #: collision; a quarter of an inch is what a broadsheet leaves.
+    story_gap_pt: float = 24.0
     devices_per_page: int = 1
     illustration_sections: set[str] = field(default_factory=set)
     editorial_runs_unsigned: bool = True
@@ -92,6 +95,7 @@ def load_design() -> Design:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     folio = data.get("folio") or {}
     devices = data.get("devices") or {}
+    grid = data.get("grid") or {}
     return Design(
         edition_city=data.get("edition_city", "Bengaluru"),
         type_scale={**DEFAULT_TYPE, **(data.get("type_scale") or {})},
@@ -99,6 +103,7 @@ def load_design() -> Design:
         colour=data.get("colour") or {},
         folio_format=folio.get("format", "{city} \u00b7 {section} \u00b7 {page}"),
         folio_rule_pt=float(folio.get("rule_pt", 0.75)),
+        story_gap_pt=float(grid.get("story_gap_pt", 24.0)),
         devices_per_page=int(devices.get("per_page_limit", 1)),
         illustration_sections=set(devices.get("illustration_sections") or []),
         editorial_runs_unsigned=bool(devices.get("editorial_runs_unsigned", True)),

@@ -170,8 +170,11 @@ def test_the_copy_runs_to_the_bottom_margin(tmp_path):
     blocks = [b for b in page.get_text("blocks")
               if b[4].strip() and not b[4].strip().isdigit()]
     lowest = max(b[3] for b in blocks)
-    assert abs(margin - lowest) < 30, (
-        f"body ends {margin - lowest:.0f}pt from the bottom margin")
+    # The page now spends spare depth on the gaps between stories rather than
+    # stretching the last row to the margin, which pushed copy past it. What must
+    # hold is that no story crosses the margin, and that the page still comes close.
+    assert lowest <= margin + 2, f"body runs {lowest - margin:.0f}pt past the margin"
+    assert margin - lowest < 150, f"body stops {margin - lowest:.0f}pt short"
 
 
 def test_a_story_with_a_picture_draws_it(tmp_path):
@@ -215,3 +218,82 @@ def test_a_held_picture_says_so_rather_than_showing_a_stock_photo(tmp_path):
     with pdfplumber.open(out) as pdf:
         text = pdf.pages[0].extract_text() or ""
         assert "held" in text.lower(), "a missing picture must be declared, not faked"
+
+
+def test_a_picture_fills_its_column_slot(tmp_path):
+    """The picture must span the box and keep its own shape - no letterboxing.
+
+    Three separate bugs produced 366 pt wide photographs 77 pt tall: a height computed
+    against a different column count, a cap at 42 percent of the page depth, and
+    drawImage letterboxing when the allotted height was short. The slot is filled now.
+    """
+    from PIL import Image
+
+    photo = tmp_path / "wide.png"
+    Image.new("RGB", (1200, 675), (60, 80, 110)).save(photo)     # aspect 1.78
+
+    for cols in (2, 3, 5, 8):
+        model = {"pages": [{"page": 1, "section": "front", "folio": "F · 1",
+                            "colour": "#111",
+                            "boxes": [{"story_id": 1, "slot": "s1", "cols": cols,
+                                       "ci": 30.0, "kind": "standard",
+                                       "headline": "A story", "size": 21,
+                                       "lines": ["A story"], "devices": [],
+                                       "words": 300, "text": "Copy for the story.",
+                                       "image_path": str(photo),
+                                       "image_credit": "Photo: The Hindu"}]}]}
+        out = tmp_path / f"fit{cols}.pdf"
+        render(model, out)
+        with pdfplumber.open(out) as pdf:
+            page = pdf.pages[0]
+            assert page.images, f"{cols}-column slot drew no picture"
+            im = page.images[0]
+            aspect = im["width"] / im["height"]
+            assert 1.6 < aspect < 1.95, f"{cols} cols: aspect {aspect:.2f}, not 1.78"
+            # and it spans the slot rather than sitting inside it
+            span = 1.60 * 72 * cols + 10 * (cols - 1)
+            assert abs(im["width"] - span) < 12, (
+                f"{cols} cols: picture {im['width']:.0f} pt wide in a {span:.0f} pt slot")
+
+
+def test_a_story_never_runs_into_the_next_one(tmp_path):
+    """The gap between stories is a measured distance, not a prediction.
+
+    Rows used to be placed by predicting how tall the copy would be, and the
+    prediction was wrong often enough that a headline landed up to twelve points
+    INSIDE the story above it. The next row is placed from where the ink actually
+    stopped.
+    """
+    body = "\n\n".join(" ".join(["word"] * 40) for _ in range(6))
+
+    def story(n: int, headline: str) -> dict:
+        return {"story_id": n, "slot": f"s{n}", "cols": 8, "ci": 12.0,
+                "kind": "standard", "headline": headline, "size": 21,
+                "lines": [headline], "devices": [], "words": 240, "text": body}
+
+    model = {"pages": [{"page": 1, "section": "front", "folio": "F \u00b7 1",
+                        "colour": "#111",
+                        "boxes": [story(1, "The first story"),
+                                  story(2, "The second story"),
+                                  story(3, "The third story")]}]}
+    out = tmp_path / "gap.pdf"
+    render(model, out)
+
+    with pdfplumber.open(out) as pdf:
+        page = pdf.pages[0]
+        rows = []
+        for line in page.extract_text_lines():
+            text = line["text"].strip()
+            if not text:
+                continue
+            rows.append((line["top"], line["bottom"], text))
+
+    # "The News" is the nameplate; the stories are the ones that name a story
+    headlines = [r for r in rows
+                 if r[2].startswith("The ") and r[2] != "The News"]
+    assert len(headlines) == 3, [h[2] for h in headlines]
+    for above, below in zip(rows, rows[1:]):
+        if below[2] in {h[2] for h in headlines} and above[2] != below[2]:
+            gap = below[0] - above[1]
+            assert gap >= 18, (
+                f"{gap:.1f} pt between {above[2][:24]!r} and {below[2][:24]!r}")

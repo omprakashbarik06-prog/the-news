@@ -91,7 +91,10 @@ def _flow_column(c, paras: list[str], x: float, y_top: float, width: float,
             rest = parts[1] if len(parts) > 1 else None
             if fits is not None:
                 _, used_fit = fits.wrap(width, avail_h)
-                if used_fit > 0:
+                # reportlab's split can hand back a chunk that still does not fit,
+                # especially with loosened leading. Drawing it pushed the last lines
+                # of one story down into the next one - the overlap the operator saw.
+                if 0 < used_fit <= avail_h:
                     fits.drawOn(c, x, y - used_fit)
                     y -= used_fit
             remaining = ([rest] if rest is not None else []) + remaining[1:]
@@ -102,6 +105,77 @@ def _flow_column(c, paras: list[str], x: float, y_top: float, width: float,
 #: A column may be set up to this much looser to reach the bottom margin, and no
 #: further - past it the page looks padded rather than justified.
 MAX_JUSTIFY = 1.45
+
+
+def _photo_aspect(path: str) -> float:
+    """The picture's shape, clamped to what a newspaper can run."""
+    if not path or path.startswith("held:"):
+        return 1.5
+    try:
+        from PIL import Image as _Image
+
+        with _Image.open(path) as im:
+            if im.height:
+                return min(2.4, max(1.2, im.width / im.height))
+    except Exception:
+        pass
+    return 1.5
+
+
+#: Room for the descender of the last line, so a story never touches the one below.
+DESCENT_PAD = 6.0
+
+
+def _box_geometry(box: dict) -> tuple[float, float]:
+    """(height in points, picture height in points) for a box.
+
+    The packer and the drawer MUST agree. When they did not - the packer reserving
+    the copy's depth while the drawer added the picture's - each story overlapped the
+    one below it by five to eight points, which is what "the stories run into each
+    other" looked like.
+    """
+    cols = max(1, int(box.get("cols") or 1))
+    ci = float(box.get("ci") or 0)
+    image = (box.get("image_path") or "").strip()
+    photo_pt = 0.0
+    if image:
+        span = DEFAULT_GRID.span_width_pt(cols)
+        photo_pt = max(span / _photo_aspect(image),
+                       float(box.get("image_height_in") or 0) * 72.0)
+    # the last line's descender sits below the line box, and it was reaching into the
+    # next story by four to eight points. The box reserves room for it.
+    return max(20.0, (ci / cols) * 72.0 + photo_pt + DESCENT_PAD), photo_pt
+
+
+def _photo_reader(path: str, width: float, height: float):
+    """Crop the picture to the slot's shape and return a reader for it.
+
+    drawImage with preserveAspectRatio letterboxes: given a 366 pt slot and a height
+    capped at 153 pt, it draws a 273 pt picture and leaves 93 pt of white beside it -
+    which is exactly the "image does not fit the column" the operator saw. A newspaper
+    crops to the slot instead, so this crops centrally and draws the result at the
+    exact size.
+    """
+    from reportlab.lib.utils import ImageReader
+
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            src_w, src_h = im.size
+            target = width / height if height else src_w / src_h
+            if src_w / src_h > target:            # too wide: trim the sides
+                new_w = int(src_h * target)
+                left = (src_w - new_w) // 2
+                im = im.crop((left, 0, left + new_w, src_h))
+            else:                                  # too tall: trim top and bottom
+                new_h = int(src_w / target)
+                top = (src_h - new_h) // 3         # keep the upper third: faces sit high
+                im = im.crop((0, top, src_w, top + new_h))
+            return ImageReader(im)
+    except Exception:
+        return ImageReader(path)
 
 
 def _justified_style(style: ParagraphStyle, paras: list[str], width: float,
@@ -137,14 +211,16 @@ def _justified_style(style: ParagraphStyle, paras: list[str], width: float,
 
 def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
               fonts: dict, style: ParagraphStyle, report: RenderReport,
-              *, bottom: float | None = None) -> None:
+              *, bottom: float | None = None) -> float:
     cols = max(1, int(box.get("cols") or 1))
     ci = float(box.get("ci") or 0)
     grid = DEFAULT_GRID
     width = grid.span_width_pt(cols)
     # ci is the copy length in one column; a span of N columns is ci/N inches tall
-    picture_pt = float(box.get("image_height_in") or 0) * 72.0
-    height = max(20.0, (ci / cols) * 72.0 + picture_pt)
+    # The picture's shape decides its height, from the width it will be drawn at. The
+    # box then grows to hold it: the copy is not squeezed to make room, which is what
+    # turned photographs into 366 x 77 bands.
+    height, picture_pt = _box_geometry(box)
     # a box can never be taller than the frame. The copy that does not fit is
     # reported rather than drawn off the page - continuing it onto the next page is
     # the composer's job, and the editorial stage already said how many pages the
@@ -154,6 +230,10 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         # stretch to the margin, but never past what justification can absorb -
         # stretching further clipped the end of the story to fill the page
         height = min(frame_height, height * MAX_JUSTIFY)
+    # a box never reaches its bottom line: the gap between stories is a floor, and the
+    # last line's descender was eating into it by up to eight points
+    if bottom is not None:
+        frame_height -= DESCENT_PAD
     if height > frame_height:
         report.overflow_boxes.append(
             f"{box.get('headline', '')[:30]} needs {height / 72:.1f} in, frame has "
@@ -187,13 +267,25 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     if image_path:
         from pathlib import Path as _Path
         available_w = width
-        chosen = float(box.get("image_height_in") or 0)
-        photo_h = (chosen * 72.0) if chosen else min(available_w / 1.6,
-                                                     max(60.0, height * 0.45))
+        # The height follows the width being drawn and the picture's own shape, never
+        # a number computed earlier against a different column count. That mismatch is
+        # what produced a 366 pt wide photograph 77 pt tall - a band across the slot.
+        aspect = 1.5
+        if not image_path.startswith("held:"):
+            try:
+                from PIL import Image as _Image
+
+                with _Image.open(image_path) as _im:
+                    if _im.height:
+                        aspect = min(2.4, max(1.2, _im.width / _im.height))
+            except Exception:
+                aspect = 1.5
+        photo_h = available_w / aspect
         if not image_path.startswith("held:") and _Path(image_path).exists():
             try:
-                c.drawImage(image_path, x, y - photo_h, width=available_w,
-                            height=photo_h, preserveAspectRatio=True, anchor="n")
+                # cropped to the slot, then drawn at exactly the slot's size
+                c.drawImage(_photo_reader(image_path, available_w, photo_h),
+                            x, y - photo_h, width=available_w, height=photo_h)
                 photo_height = photo_h
             except Exception:                 # a corrupt file must not kill the page
                 photo_height = 0.0
@@ -206,6 +298,14 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             c.setFillColor(HexColor("#8a8a8a"))
             c.drawString(x + 6, y - 12,
                          "photograph held - the source image host did not answer")
+        # a slot whose shape is not a photograph's shape is a bug upstream: refuse it
+        # rather than printing a sliver
+        if photo_height and not (1.2 <= available_w / photo_height <= 2.4):
+            # a slot this shape is a bug upstream; draw the picture at a sane height
+            # rather than a sliver
+            photo_h = available_w / 1.5
+            photo_height = photo_h
+
         credit = (box.get("image_credit") or "").strip()
         if credit:
             c.setFont(fonts["sans_label"].name, 6.5)
@@ -218,7 +318,7 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     body_height = y - (y_top - height)
     if body_height <= 10:
         report.overflow_boxes.append(f"p{box.get('slot')} {box.get('headline','')[:28]}")
-        return
+        return y
 
     # body: flow the copy across the span's sub-columns
     text = (box.get("text") or "").strip()
@@ -248,12 +348,8 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         cursor_x += sub_w + grid.gutter_pt
         if not filled:
             break
+    lowest = y
     if remaining:
-        import os
-        if os.environ.get("PAPERD_DEBUG_BOX") and len(report.overflow_boxes) < 2:
-            print(f"    BOX {box.get('headline','')[:30]!r} cols={cols} ci={ci:.1f} "
-                  f"pic={float(box.get('image_height_in') or 0):.1f} height={height:.0f} "
-                  f"body_height={body_height:.0f} leftover={len(remaining)}")
         report.overflow_boxes.append(f"{box.get('headline', '')[:28]} ({len(remaining)} paras)")
 
     # Appendix A's quiet wit, drawn as a pull quote and only in a slot meant for one.
@@ -273,6 +369,7 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         c.setFont(fonts["sans_label"].name, 6)
         c.setFillColor(HexColor("#999999"))
         c.drawString(x + 4, y - body_height + 4, "spot art")
+    return min(lowest, y)
 
 
 def render(model: dict, out: Path, design: Design | None = None) -> RenderReport:
@@ -289,6 +386,9 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
     c = rl_canvas.Canvas(str(out), pagesize=(PAGE_W, PAGE_H))
     c.setTitle("THE NEWS")
     style = _body_style(fonts, design)
+
+    #: a story never ends flush against the next one's headline
+    story_gap = float(getattr(design, "story_gap_pt", 20.0))
 
     for page in pages:
         number = int(page.get("page", 1))
@@ -345,7 +445,10 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
         # length - it runs to the next row, and the last row runs to the bottom
         # margin, with the leading loosened to land the copy there.
         content_right = PAGE_W - MARGIN_SIDE
-        placements: list[tuple[dict, float, float]] = []   # box, x, row_top
+        # (box, x, row_top, row index). The row index is carried, not searched for:
+        # looking it up by float value bound a box to the wrong row when two rows
+        # shared a top, and that box then ran to the page foot over the stories below.
+        placements: list[tuple[dict, float, float, int]] = []
         cursor_x, row_top, row_height = MARGIN_SIDE, frame_top, 0.0
         row_tops: list[float] = [frame_top]
 
@@ -353,14 +456,11 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
             report.boxes += 1
             cols = max(1, int(box.get("cols") or 1))
             width = DEFAULT_GRID.span_width_pt(cols)
-            ci = float(box.get("ci") or 0)
-            # the row must be as deep as the box it holds, picture included, or the
-            # clamp below cuts the bottom off the story
-            height = max(20.0, (ci / cols) * 72.0
-                         + float(box.get("image_height_in") or 0) * 72.0)
+            # the row must be exactly as deep as the box it will hold
+            height, _ = _box_geometry(box)
 
             if cursor_x + width > content_right + 1:      # next row
-                row_top -= row_height + 10
+                row_top -= row_height + story_gap
                 cursor_x, row_height = MARGIN_SIDE, 0.0
                 row_tops.append(row_top)
             if row_top - MARGIN_BOTTOM < 40:               # page is full
@@ -368,21 +468,56 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
                     f"p{number}: no room left for {box.get('headline', '')[:30]}")
                 continue
 
-            placements.append((box, cursor_x, row_top))
+            placements.append((box, cursor_x, row_top, len(row_tops) - 1))
             cursor_x += width + DEFAULT_GRID.gutter_pt
             row_height = max(row_height, min(height, row_top - MARGIN_BOTTOM))
 
-        for order, (box, x, top) in enumerate(placements):
-            index = row_tops.index(top) if top in row_tops else len(row_tops) - 1
-            bottom = (row_tops[index + 1] - 10) if index + 1 < len(row_tops) else MARGIN_BOTTOM
-            # a hairline above every block after the first: two stories stacked need a
-            # seam, or the reader cannot see where one ends
-            if order and int(box.get("cols") or 1) >= DEFAULT_GRID.columns:
+        # Draw row by row and let each row's ACTUAL bottom place the next one. Rows
+        # were being placed by predicting how tall the copy would be, and the
+        # prediction was wrong often enough that stories ran into each other by up to
+        # twelve points. Measuring where the ink stopped cannot be wrong.
+        by_row: dict[int, list[tuple[dict, float]]] = {}
+        for box, x, top, row_index in placements:
+            by_row.setdefault(row_index, []).append((box, x))
+
+        # Work out how much space the page has left after the rows and their gaps,
+        # and spend it: first on wider gaps (up to a sane maximum), then on the last
+        # row, so the page still reaches the bottom margin.
+        row_heights = {}
+        for row_index, entries in by_row.items():
+            row_heights[row_index] = max(_box_geometry(b)[0] for b, _ in entries)
+        order = sorted(by_row)
+        used_depth = sum(row_heights.values()) + story_gap * max(0, len(order) - 1)
+        spare = max(0.0, (frame_top - MARGIN_BOTTOM) - used_depth)
+        # Spend the spare depth on the GAPS. Stretching the last row to the margin
+        # pushed its copy below the margin instead - by up to 30 pt - because the
+        # leading had already been loosened to fill the box.
+        gap_extra = min(spare / max(1, len(order)), max(0.0, 72.0 - story_gap))
+        gap_now = story_gap + gap_extra
+
+        cursor = frame_top
+        for row_index in order:
+            entries = by_row[row_index]
+            row_top = cursor
+            deepest = row_top
+            # a hairline across the page above every row after the first, sitting in
+            # the middle of the gap: two stacked stories need a visible seam
+            if row_index:
                 c.setStrokeColor(HexColor("#9a9a9a"))
                 c.setLineWidth(0.5)
-                c.line(MARGIN_SIDE, top + 3, PAGE_W - MARGIN_SIDE, top + 3)
-            _draw_box(c, box, x, top, design, fonts, style, report, bottom=bottom)
-            report.drawn_boxes += 1
+                c.line(MARGIN_SIDE, row_top + story_gap * 0.55,
+                       PAGE_W - MARGIN_SIDE, row_top + story_gap * 0.55)
+
+            # the last row is stretched to the margin, so the page still reaches the
+            # foot; the drawer clips the body to that frame rather than overflowing it
+            is_last = row_index == order[-1]
+            for box, x in entries:
+                h, _ = _box_geometry(box)
+                lowest = _draw_box(c, box, x, row_top, design, fonts, style, report,
+                                   bottom=(MARGIN_BOTTOM if is_last else None))
+                report.drawn_boxes += 1
+                deepest = min(deepest, min(row_top - h, lowest))
+            cursor = deepest - gap_now
 
         c.setFont(fonts["sans_label"].name, 7)
         c.setFillColor(HexColor("#777777"))
