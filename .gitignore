@@ -4,7 +4,6 @@ data/
 *.db-wal
 *.db-shm
 *.jsonl
-
 # python
 __pycache__/
 *.py[cod]
@@ -17,7 +16,11 @@ venv/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-
+# build artefacts and archives: a 346 KB zip went into the repo once because
+# nothing told git to ignore it
+*.zip
+*.tar.gz
+*.whl
 # env / editors
 .env
 .idea/
