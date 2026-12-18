@@ -175,11 +175,17 @@ News layer (576 items/day became 316 when we tried). So feed URLs skip the robot
 check while every article page still honours it. `PAPERD_ROBOTS_EXEMPT_FEEDS=0`
 restores the strictest reading.
 
-**No artificial pacing; politeness comes from limits, not sleep.** Throughput is
-bought with concurrency, not with a 0.5 s nap between requests: 12 requests in
-flight overall and never more than 3 to the same host, plus `Retry-After` and
-`Crawl-delay` when a server asks for them. This is what makes a full 24-hour body
-pass take minutes rather than an hour.
+**Two seconds between requests to the same host, plus hard caps.** A fixed pause
+is not about the total request count - it is about burst shape. Zero delay with
+three concurrent connections reaches roughly 5.6 requests per second at one
+publisher, which is the signature of a scraper; two seconds holds it at 0.5 per
+second, which is a fast human reader. Measured, 1,500 bodies cost about four
+minutes at that spacing, comfortably inside a twenty-minute run, so the slower
+rate buys politeness at no cost to the schedule. The caps still apply - 12 in
+flight overall, never more than 3 to one host - and `Retry-After` and
+`Crawl-delay` override the default whenever a server asks for more.
+`PAPERD_PER_HOST_DELAY=0` restores the fast path for a personal edition run once
+a day.
 
 **Two commands, two speeds.** `paperd ingest` is the cheap pass: every source,
 headline, dek, timestamp, canonical URL, no article pages - 85 s over 68 sources
@@ -426,7 +432,7 @@ defaults.
 | `PAPERD_CACHE_DIR` | `data/cache/` | Google News URL resolution cache |
 | `PAPERD_USER_AGENT` | `TheNewsBot/0.1 (+repo url)` | Identify your bot; put a real contact here |
 | `PAPERD_CONCURRENCY` | `12` | Max concurrent requests overall |
-| `PAPERD_PER_HOST_DELAY` | `0.0` | Minimum seconds between requests to one host (0 = no artificial pacing) |
+| `PAPERD_PER_HOST_DELAY` | `2.0` | Minimum seconds between requests to one host (0 = fast path, for a personal edition) |
 | `PAPERD_REQUEST_TIMEOUT` | `20` | Seconds |
 | `PAPERD_MAX_RETRIES` | `3` | Attempts for 429/5xx and timeouts (connect failures fail fast) |
 | `PAPERD_FETCH_BODIES` | `1` | `0` to ingest deks only |
