@@ -83,11 +83,7 @@ jobs:
       - name: Render the edition as PDF
         run: |
           paperd layout --edition-date "$(date -u +%F)" --out data/pages.json
-          paperd layout --edition-date "$(date -u +%F)" --out data/pages.json
           paperd autofit --model data/pages.json --out data/pages.json
-          paperd render --model data/pages.json --out data/edition.pdf
-          paperd measure --model data/pages.json
-
           paperd render --model data/pages.json --out data/edition.pdf
           paperd measure --model data/pages.json
 
