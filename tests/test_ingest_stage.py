@@ -417,6 +417,7 @@ def test_deferred_sources_are_not_counted_as_gaps():
     assert cov.uncovered == []
     assert cov.broken == []
 
+
 def test_fallback_slug_does_not_eat_leading_w():
     """Regression: lstrip('www.') strips every leading w, so weekly.isignal.in
     became eekly.isignal.in and the generated source key was wrong."""
@@ -428,3 +429,44 @@ def test_fallback_slug_does_not_eat_leading_w():
     # the buggy form, for the record
     assert host.lower().lstrip("www.") == "eekly.isignal.in"
 
+
+# ----------------------------------------------------- shortener resolution
+
+
+def test_shortener_hosts_are_recognised():
+    from paperd.normalize.shorteners import is_shortener
+
+    assert is_shortener("https://bit.ly/3xYz")
+    assert is_shortener("https://www.t.co/abc")
+    assert not is_shortener("https://www.thehindu.com/news/x.ece")
+    assert not is_shortener(None)
+
+
+@pytest.mark.asyncio
+async def test_shortener_is_followed_to_the_publisher_url():
+    from paperd.normalize.shorteners import resolve
+    from paperd.settings import Settings
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://bit.ly/3xYz":
+            return httpx.Response(301, headers={"location": "https://www.thehindu.com/news/x.ece"})
+        return httpx.Response(404)
+
+    fetcher = Fetcher(settings=Settings(per_host_delay=0, max_per_host=1, respect_robots=False),
+                      transport=httpx.MockTransport(handler))
+    assert await resolve("https://bit.ly/3xYz", fetcher) == "https://www.thehindu.com/news/x.ece"
+    await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_dead_shortener_returns_the_original_url():
+    from paperd.normalize.shorteners import resolve
+    from paperd.settings import Settings
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    fetcher = Fetcher(settings=Settings(per_host_delay=0, max_per_host=1, respect_robots=False),
+                      transport=httpx.MockTransport(handler))
+    assert await resolve("https://bit.ly/3xYz", fetcher) == "https://bit.ly/3xYz"
+    await fetcher.aclose()
