@@ -142,6 +142,12 @@ Measured on a real 48-hour window of 1,318 articles: 1,155 stories, 66 carried b
 more than one outlet, largest 15 members. Re-running is idempotent - it deletes the
 edition's stories and rewrites them, so tuning a threshold costs nothing.
 
+**Cluster over the window you export.** A first production run clustered 6 hours
+and exported 48, so 407 of 727 records reached the editorial stage with no story
+at all - indistinguishable from a genuinely single-source item. `paperd export`
+now counts them and warns; the scheduled workflow keeps both on one `EXPORT_WINDOW`
+variable so they cannot drift apart again.
+
 ## Design decisions
 
 **SQLite by default, Postgres by env var.** Ingest is a single-writer workload;
