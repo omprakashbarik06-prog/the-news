@@ -110,10 +110,14 @@ def test_the_masthead_is_set_in_the_blackletter_face(tmp_path):
     render(MODEL, out)
     with pdfplumber.open(out) as pdf:
         chars = pdf.pages[0].chars
-        # the oversized quote mark is also large type, so select by face, not size
-        # the nameplate face is Pirata One; the chain falls back to a serif
-        masthead = [c for c in chars
-                    if any(f in c["fontname"] for f in ("Pirata", "Unifraktur", "Times-Bold"))]
+        assert chars, "the page must have type on it"
+        # Select by SIZE, which the renderer sets and no font can change.
+        # Matching on the face broke on the CI runner, where the headlines fall back to
+        # Times-Bold and matched the same filter - the test then read the headline and
+        # the nameplate interleaved. Matching on position caught the headline instead,
+        # because a blackletter's glyph box sits lower than a serif headline's.
+        biggest = max(c["size"] for c in chars)
+        masthead = [c for c in chars if abs(c["size"] - biggest) < 0.5]
         assert masthead, "the masthead must be drawn on page 1"
         text = "".join(c["text"] for c in sorted(masthead, key=lambda c: c["x0"]))
         assert text.replace(" ", "").upper() == "THENEWS", text
