@@ -380,6 +380,34 @@ sources:
       Production run, 18 Dec: 403 from a datacenter IP, so the path is still
       unverified - it may be a real feed behind Cloudflare, or absent entirely.
 
+  - key: newslaundry
+    name: Newslaundry
+    kind: rss
+    url: "https://www.newslaundry.com/stories.rss?time-period=last-7-days&exclude-section-ids=15848,15817"
+    publisher: Newslaundry
+    section: national
+    weight: 0.9
+    enabled: true
+    notes: >-
+      Subscriber-funded reporting and media criticism. The query string asks for
+      the last seven days and excludes two section ids (the operator's own
+      filter). Supplied 18 Dec; not verifiable from the build environment, which
+      cannot reach newslaundry.com - confirm with `paperd sources verify`.
+
+  - key: thewire-home
+    name: The Wire - home feed
+    kind: rss
+    url: https://feeds.thewire.in/home.xml
+    publisher: The Wire
+    section: national
+    weight: 1.0
+    enabled: true
+    notes: >-
+      The Wire's home feed on its own feeds host, alongside the existing
+      thewire.in/rss. Supplied 18 Dec; not verifiable from the build environment.
+      The Wire returns 403 to a datacenter IP, so expect the same here from a
+      runner and success from a residential connection.
+
   - key: thewire
     name: The Wire
     kind: rss

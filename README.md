@@ -57,6 +57,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd opml import FILE [--aggregator feedly] [--emit-yaml]` | Bulk-add a Feedly / Inoreader / Ground News OPML export |
 | `paperd cluster [--since 36h] [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 3: group articles into stories, with a corroboration count per story |
 | `paperd enrich [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 4: entities per story, and a new / followup / repeat verdict against the last seven editions |
+| `paperd editorial [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 5: filter, score, allocate the eight pages, and report why each story missed |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -179,6 +180,50 @@ headline ("Massive Blast Tears Through Building") yields capitalised common word
 ("indian super", "indian super league", "league" become one), which removed most of
 it. A real NER model is the proper fix, and it is not a dependency this project
 carries.
+
+## Stage 5: ranking and allocation, kept apart
+
+`paperd editorial` turns stories into a page plan. Ranking answers how important a
+story is; allocation answers where it goes and how long it runs. Mixing the two is
+the usual mistake, and it produces a paper whose front page is fine and whose page
+five is filler.
+
+**Score** (spec 7.2, weights in `config/desks.yaml`, never in code):
+
+```
+score = 0.30 A + 0.20 R + 0.15 P + 0.15 L + 0.10 N + 0.10 D - penalties
+```
+
+Authority, recency (`exp(-age/tau)`, tau 8h news and 48h features), prominence
+(`log(1+outlets)/log(41)`), locale, novelty from stage 4, desk fit. Penalties are
+subtracted after the sum and reported separately, so an exception stays visible
+when a placement is audited.
+
+**Allocation** is a knapsack over the eight pages in `config/pages.yaml` (675 column
+inches, 61 slots, spec Appendix B): greedy by score per column inch, then bounded
+local search. Every unplaced story comes back with a reason code, because "why is
+this not in the paper" is the question that gets asked most often.
+
+**Two constraints earned their place by failing first.** Page 1 led with two Bengal
+mine-explosion live blogs, and a sport story took the second above-fold slot:
+
+| Rule | Why it exists |
+|---|---|
+| One story per event per page | Seven separate Bengal mine stories, each sharing only the word "bengal". Entity overlap could not see it, so the headline slug is compared: two of the first three words in common |
+| At most one business/sport above the fold | The cap was checked only for the lead slot, so the second slot took a sport story anyway |
+
+Front-page rules (spec 7.5) are constraints, not weights: lead India-relevant, at
+most one business or sport above the fold, three distinct desks, one item from the
+last six hours, at most two stories from one source per page. `check_front_page()`
+reports violations rather than assuming there are none.
+
+**The binding constraint is body text, not ranking.** Measured on a real edition:
+188 stories in, 185 filtered out - 165 for a body under 250 words, 20 repeats - so
+3 stories filled 47 of 675 column inches. Across the whole store, only 8 of 1,171
+stories have a body of 250+ words and 878 have none at all. The allocator is not the
+problem; stage 1b is. Until `paperd bodies` has run over the full window, and until
+the 25 IP-blocked publishers are reachable, this stage will keep producing a thin
+paper and saying so honestly.
 
 ## Design decisions
 
