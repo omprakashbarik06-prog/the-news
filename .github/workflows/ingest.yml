@@ -55,12 +55,12 @@ jobs:
         run: |
           paperd ingest --since "${{ github.event.inputs.since || '6h' }}" \
                          --limit "${{ github.event.inputs.limit || '25' }}" --json
-
       - name: Report
         run: |
           paperd stats
           paperd runs --limit 5
-              - name: Cluster into stories
+
+      - name: Cluster into stories
         run: |
           paperd cluster --since "${{ github.event.inputs.since || '6h' }}" \
                          --edition-date "$(date -u +%F)"
