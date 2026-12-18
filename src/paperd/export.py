@@ -130,6 +130,19 @@ def collect_records(
     return records
 
 
+def story_coverage(records: Iterable[EditorialRecord]) -> tuple[int, int]:
+    """(records carrying a story_id, total records).
+
+    Export and clustering take a window each, and if those windows differ the
+    older articles arrive with no story at all - indistinguishable downstream from
+    a genuinely single-source item. Measured on a real run: clustering over 6h
+    while exporting over 48h left 407 of 727 records unlinked. This is the check
+    that makes such a mismatch visible instead of silent.
+    """
+    rows = list(records)
+    return sum(1 for r in rows if r.story_id), len(rows)
+
+
 class PersonalEditionRequired(RuntimeError):
     """Raised when personal-only material would leave the building."""
 

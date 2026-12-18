@@ -33,7 +33,13 @@ from paperd.config import (
 )
 from paperd.store.models import Article, FeedState, IngestRun, RejectedItem, Source
 from paperd.store.db import init_db, session_scope
-from paperd.export import PersonalEditionRequired, assert_exportable, collect_records, export_jsonl
+from paperd.export import (
+    PersonalEditionRequired,
+    assert_exportable,
+    collect_records,
+    export_jsonl,
+    story_coverage,
+)
 from paperd.ingest.fetch import Fetcher, FetchError
 from paperd.ingest.bodies import BodyFetcher
 from paperd.config import load_fallbacks
@@ -774,8 +780,12 @@ def cmd_export(args: argparse.Namespace) -> int:
             return 3
         if personal_count:
             print(f"personal edition: {personal_count} personal-only article(s) included")
+        linked, total = story_coverage(records)
         written = export_jsonl(records, args.out)
     print(f"exported {written} records -> {args.out}")
+    if total and linked < total:
+        print(f"warning: {total - linked} of {total} records have no story_id "
+              f"(cluster and export must use the same window)", file=sys.stderr)
     return 0
 
 
