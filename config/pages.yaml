@@ -1,0 +1,71 @@
+# The page budget for one edition - the contract between the allocator and the
+# composer. Spec Appendix B. Change it here, never in code.
+#
+# net_ci  : net body copy in column inches, headlines and visuals excluded
+# items   : how many stories the page carries
+# slots   : the column inches each slot offers, summing to net_ci. The first slot
+#           is the page lead and is deliberately larger.
+# words   : net body copy at 35 words per column inch, for the copy desk's target
+#
+# desks   : which desk may fill this page. "any" means the page takes whatever
+#           ranks highest, which is the front page's job.
+
+words_per_column_inch: 35
+
+pages:
+  - page: 1
+    name: Front
+    desks: [any]
+    net_ci: 60
+    items: 6
+    slots: [18, 9, 9, 8, 8, 8]
+    visual: lead photo, index strip
+  - page: 2
+    name: National
+    desks: [national, politics]
+    net_ci: 95
+    items: 8
+    slots: [20, 11, 11, 11, 11, 11, 10, 10]
+    visual: one photo
+  - page: 3
+    name: States and City
+    desks: [states, city, odisha]
+    net_ci: 95
+    items: 9
+    slots: [17, 10, 10, 10, 10, 10, 10, 9, 9]
+    visual: one map
+  - page: 4
+    name: World
+    desks: [world]
+    net_ci: 90
+    items: 8
+    slots: [18, 11, 11, 11, 11, 10, 9, 9]
+    visual: one photo, brief stack
+  - page: 5
+    name: Business
+    desks: [business, markets, economy]
+    net_ci: 85
+    items: 8
+    slots: [17, 10, 10, 10, 10, 10, 9, 9]
+    visual: one chart
+  - page: 6
+    name: Sport
+    desks: [sport]
+    net_ci: 85
+    items: 8
+    slots: [17, 10, 10, 10, 10, 10, 9, 9]
+    visual: two photos
+  - page: 7
+    name: Editorial and Op-ed
+    desks: [opinion, editorial, features]
+    net_ci: 80
+    items: 5
+    slots: [24, 14, 14, 14, 14]
+    visual: editorial cartoon
+  - page: 8
+    name: City and Sport back
+    desks: [city, sport, states, technology]
+    net_ci: 85
+    items: 9
+    slots: [15, 9, 9, 9, 9, 9, 9, 8, 8]
+    visual: one photo

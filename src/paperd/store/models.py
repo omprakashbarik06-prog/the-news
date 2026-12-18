@@ -293,3 +293,39 @@ class Story(Base):
     )
 
     __table_args__ = (Index("ix_stories_edition_corr", "edition_date", "corroboration"),)
+
+
+class PlanSlot(Base):
+    """One slot in the edition plan: which story fills it, at what length (stage 5)."""
+
+    __tablename__ = "plan_slots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edition_date: Mapped[dt.date | None] = mapped_column(Date, index=True, default=None)
+    page: Mapped[int] = mapped_column(Integer, default=1)
+    slot: Mapped[int] = mapped_column(Integer, default=0)
+    story_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stories.id", ondelete="SET NULL"), default=None
+    )
+    section: Mapped[str] = mapped_column(String(64), default="")
+    target_ci: Mapped[float] = mapped_column(Float, default=0.0)
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    above_fold: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    __table_args__ = (Index("ix_plan_page_slot", "edition_date", "page", "slot"),)
+
+
+class PlanRejection(Base):
+    """Why a story is not in the paper (stage 5)."""
+
+    __tablename__ = "plan_rejections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edition_date: Mapped[dt.date | None] = mapped_column(Date, index=True, default=None)
+    story_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stories.id", ondelete="SET NULL"), default=None
+    )
+    stage: Mapped[str] = mapped_column(String(24), default="")
+    reason: Mapped[str] = mapped_column(String(64), default="")
+
+    __table_args__ = (Index("ix_plan_rejection_reason", "edition_date", "reason"),)

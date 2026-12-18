@@ -1,0 +1,95 @@
+"""Stage 5, part one: drop what cannot be printed.
+
+Spec 7.1. These filters run before any scoring, cost nothing, and remove roughly a
+third of the candidate pool. Doing them first matters for a reason beyond speed:
+a story that cannot be printed should not influence which page it would have
+gone on, and a scored-then-dropped story makes the rejection list lie about why.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import dataclass
+
+#: Spec 7.1: body under this many words cannot carry a column.
+MIN_BODY_WORDS = 250
+
+#: Clickbait and engagement-bait patterns. Matched case-insensitively against the
+#: headline only - the same words inside body copy are usually a quote.
+CLICKBAIT = [
+    r"you won'?t believe",
+    r"this one (trick|weird|thing)",
+    r"what happened next",
+    r"\bgone (wrong|viral)\b",
+    r"shocking(ly)?",
+    r"internet (can'?t stop|is losing)",
+    r"\bmust (see|read|watch)\b",
+    r"here'?s (why|what|how) .* (will|would|could)",
+    r"\b\d+ (things|reasons|ways) (you|to)\b",
+    r"nobody (expected|saw)",
+]
+
+#: Advertisement, press-release and sponsored markers, in the body or the dek.
+COMMERCIAL = [
+    r"\bpress release\b",
+    r"\bmedia release\b",
+    r"\bsponsored (content|post|by)\b",
+    r"\badvertisement\b",
+    r"\bpaid (post|content|partnership)\b",
+    r"\bbrand (post|voice)\b",
+    r"\bthis (article|story) (was|is) (produced|paid for) (by|in partnership)\b",
+]
+
+CLICKBAIT_RE = [re.compile(p, re.IGNORECASE) for p in CLICKBAIT]
+COMMERCIAL_RE = [re.compile(p, re.IGNORECASE) for p in COMMERCIAL]
+
+
+@dataclass(slots=True)
+class Candidate:
+    """What the filters look at."""
+
+    story_id: int
+    headline: str = ""
+    summary: str = ""
+    body_words: int = 0
+    published_at: dt.datetime | None = None
+    language: str = "en"
+    url: str = ""
+    rights: str = "excerpt"
+    novelty: str | None = None
+    section: str = ""
+
+
+def why_unprintable(candidate: Candidate, *, suppressed: list[str] | None = None,
+                    min_words: int = MIN_BODY_WORDS) -> tuple[str, str] | None:
+    """The reason this story cannot run, or None if it can.
+
+    Order matters: the reasons are checked cheapest-first and the first hit wins,
+    so the rejection list names the most basic obstacle rather than a later one.
+    """
+    if candidate.novelty == "repeat":
+        return "repeat_of_previous_edition", "already in a previous edition"
+    if candidate.body_words < min_words:
+        # the count belongs in the detail, not in the reason: one code per cause,
+        # or the rejection report becomes a histogram instead of a diagnosis
+        return "body_too_short", f"{candidate.body_words} words, floor {min_words}"
+    if candidate.published_at is None:
+        return "no_publication_date", ""
+    if (candidate.language or "en").lower() not in ("en", "en-in", "english"):
+        return "language_not_english", str(candidate.language)
+
+    haystack = f"{candidate.headline} {candidate.summary}"
+    for pattern in COMMERCIAL_RE:
+        if pattern.search(haystack):
+            return "commercial_content", pattern.pattern
+    for pattern in CLICKBAIT_RE:
+        if pattern.search(candidate.headline or ""):
+            return "clickbait_headline", pattern.pattern
+
+    if suppressed:
+        for entry in suppressed:
+            if entry and entry in (candidate.url or ""):
+                return "suppressed", entry
+
+    return None

@@ -791,6 +791,48 @@ def cmd_enrich(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_editorial(args: argparse.Namespace) -> int:
+    """Stage 5: filter, score, allocate."""
+    from paperd.editorial.build import build as build_plan
+
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+    init_db()
+    with session_scope() as session:
+        report = build_plan(session, edition_date=edition_date, dry_run=args.dry_run)
+    if not report.candidates:
+        print("no stories to place - run `paperd cluster` and `paperd enrich` first")
+        return 0
+    print(f"{report.candidates} stories in, {report.filtered_out} filtered out, "
+          f"{report.placed} placed")
+    print(f"  pages filled : {report.pages_filled}")
+    print(f"  column inches: {report.ci_used:.0f} of {report.ci_available:.0f}")
+    print(f"  total score  : {report.total_score:.2f}  (swaps: {report.improvements})")
+    if report.rejections:
+        print("  not in the paper, by reason:")
+        for reason, count in sorted(report.rejections.items(), key=lambda kv: -kv[1]):
+            print(f"    {reason:34} {count}")
+    if report.plan:
+        print("\n  page 1:")
+        for line in report.plan:
+            if line.startswith("p1 "):
+                print(f"    {line}")
+    if report.front_page_problems:
+        print("\n  front page rule breaks:")
+        for problem in report.front_page_problems:
+            print(f"    ! {problem}")
+    else:
+        print("\n  front page rules: all satisfied")
+    if args.dry_run:
+        print("\ndry run: nothing written")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     since = parse_since(args.since)
     personal = bool(args.personal_edition or settings.personal_edition)
@@ -968,6 +1010,11 @@ def build_parser() -> argparse.ArgumentParser:
     enrich.add_argument("--edition-date", default=None, help="edition to enrich (default: all)")
     enrich.add_argument("--dry-run", action="store_true")
     enrich.set_defaults(func=cmd_enrich)
+
+    editorial = sub.add_parser("editorial", help="stage 5: filter, score, allocate pages")
+    editorial.add_argument("--edition-date", default=None)
+    editorial.add_argument("--dry-run", action="store_true")
+    editorial.set_defaults(func=cmd_editorial)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")

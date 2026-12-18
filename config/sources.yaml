@@ -143,6 +143,19 @@ sources:
     weight: 1.5
     notes: verified 2026-12-18
 
+  - key: hindu-other-states
+    name: The Hindu - Other States
+    kind: rss
+    url: https://www.thehindu.com/news/national/other-states/feeder/default.rss
+    publisher: The Hindu
+    section: states
+    weight: 1.3
+    enabled: true
+    notes: >-
+      State-level reporting outside Tamil Nadu - the pool that fills the States
+      and City page. Supplied by the operator 18 Dec; verified live from the build
+      environment: HTTP 200, 60 items.
+
   - key: hindu-states
     name: The Hindu - States
     kind: rss
@@ -205,6 +218,41 @@ sources:
     section: sport
     weight: 1.3
     notes: verified 2026-12-18
+
+  - key: hindu-lead
+    name: The Hindu - Lead articles
+    kind: rss
+    url: https://www.thehindu.com/opinion/lead/?service=rss
+    publisher: The Hindu
+    section: opinion
+    weight: 1.3
+    enabled: true
+    notes: >-
+      Long-form lead opinion - the 900 to 1,400 word essays page 7 runs. Verified
+      live 18 Dec: HTTP 200, 60 items.
+
+  - key: hindu-columns
+    name: The Hindu - Columns
+    kind: rss
+    url: https://www.thehindu.com/opinion/columns/?service=rss
+    publisher: The Hindu
+    section: opinion
+    weight: 1.2
+    enabled: true
+    notes: >-
+      Regular columnists. Verified live 18 Dec: HTTP 200, 60 items.
+
+  - key: hindu-letters
+    name: The Hindu - Letters to the Editor
+    kind: rss
+    url: https://www.thehindu.com/opinion/letters/?service=rss
+    publisher: The Hindu
+    section: opinion
+    weight: 0.8
+    enabled: true
+    notes: >-
+      Letters run 40 to 120 words - brief-slot material for the op-ed page, never
+      a column. Verified live 18 Dec: HTTP 200, 60 items.
 
   - key: hindu-opinion
     name: The Hindu - Opinion
@@ -807,6 +855,27 @@ sources:
 
   # ------------------------------------------------------ aggregators: GDELT
   # Breadth layer. GDELT returns url + title only; the pipeline fetches bodies.
+  - key: gdelt-article-list
+    name: GDELT - Global Article List (hourly RSS)
+    kind: rss
+    url: https://data.gdeltproject.org/gdeltv3/gal/feed.rss
+    publisher: GDELT
+    section: world
+    weight: 0.6
+    rights: excerpt
+    lane: aggregator
+    enabled: true
+    options: {limit: 60}
+    notes: >-
+      The GDELT Article List: one global, unfiltered, hourly feed of 60 headlines
+      from thousands of outlets, title and link only - no dek, no body, so every
+      item needs a body fetch from the publisher. Its value is breadth: it surfaces
+      outlets we have not configured, which is what the 403 wall denies us. Its
+      cost is noise - a sample carried Bollywood box office, a Nigerian football
+      congratulations and tag pages alongside real world news - hence the low
+      weight and the aggregator lane. Duplicates collapse against the same story
+      arriving from a direct feed.
+
   - key: gdelt-odisha
     name: GDELT - Odisha (English)
     kind: gdelt
@@ -978,6 +1047,18 @@ sources:
     enabled: true
     notes: "URL supplied by operator; unverified from this network"
 
+  - key: bbc-sport
+    name: BBC Sport
+    kind: rss
+    url: https://feeds.bbci.co.uk/sport/rss.xml
+    publisher: BBC News
+    section: sport
+    weight: 1.1
+    enabled: true
+    notes: >-
+      Supplied by the operator 18 Dec. Same host as the BBC feeds that already
+      answer on a runner, so this should work there too.
+
   - key: bbc-business
     name: BBC News - Business
     kind: rss
@@ -989,6 +1070,19 @@ sources:
     lane: aggregator
     enabled: true
     notes: "URL supplied by operator; unverified from this network"
+
+  - key: bbc-sport-legacy
+    name: BBC Sport - legacy world edition (retired)
+    kind: rss
+    url: http://newsrss.bbc.co.uk/rss/sportonline_world_edition/front_page/rss.xml
+    publisher: BBC News
+    section: sport
+    weight: 1.0
+    enabled: false
+    notes: >-
+      The older BBC Sport world-edition address, kept but disabled: it answered
+      HTTP 403 when probed on 18 Dec, and BBC retired the newsrss.bbc.co.uk host
+      when it moved to feeds.bbci.co.uk. Enable only if bbc-sport stops working.
 
   - key: bbc-technology
     name: BBC News - Technology
@@ -1030,6 +1124,19 @@ sources:
     enabled: true
     notes: "section feed supplied by operator 18 Dec; unverified from this network"
 
+  - key: ie-sport
+    name: Indian Express - Sports
+    kind: rss
+    url: https://indianexpress.com/section/sports/feed/
+    publisher: The Indian Express
+    section: sport
+    weight: 1.2
+    enabled: true
+    notes: >-
+      Sport is the desk with no column-ready copy: 0 stories over 250 words in the
+      last run. Supplied by the operator 18 Dec. Expect 403 from a datacenter IP,
+      like every other indianexpress.com feed; answers from a residential one.
+
   - key: ie-opinion
     name: The Indian Express - Opinion
     kind: rss
@@ -1041,6 +1148,19 @@ sources:
     lane: aggregator
     enabled: true
     notes: "section feed supplied by operator 18 Dec; unverified from this network"
+
+  - key: ie-opinion-technology
+    name: Indian Express - Opinion (Technology)
+    kind: rss
+    url: https://indianexpress.com/section/technology/opinion-technology/feed/
+    publisher: The Indian Express
+    section: opinion
+    weight: 1.1
+    enabled: true
+    notes: >-
+      Technology commentary, which the op-ed page otherwise has no source for.
+      Supplied by the operator 18 Dec. Like every indianexpress.com feed it
+      returns 403 to a datacenter IP and answers from a residential one.
 
   - key: ie-columns
     name: The Indian Express - Columns

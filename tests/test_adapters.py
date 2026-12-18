@@ -136,3 +136,28 @@ def test_opml_import_dedupes_keys(read_fixture, tmp_path):
     assert specs[0].url == "https://scroll.in/feed"
     assert specs[0].options["aggregator"] == "feedly"
     assert any(s.key.startswith("the-wire") for s in specs)
+
+
+def test_gdelt_article_list_feed_parses_without_deks():
+    """GDELT's GAL feed carries a title, a link and a date - no description.
+
+    It is added for breadth (outlets we have not configured), so the parser must
+    accept items with no summary and leave the body to be fetched from the
+    publisher rather than inventing one.
+    """
+    from pathlib import Path
+
+    xml = (Path(__file__).parent / "fixtures" / "gdelt_gal.rss.xml").read_text()
+    source = _rss_source(
+        key="gdelt-article-list", name="GDELT - Global Article List",
+        url="https://data.gdeltproject.org/gdeltv3/gal/feed.rss",
+        publisher="GDELT", section="world", weight=0.6,
+        rights="excerpt", lane="aggregator",
+    )
+    items = parse_feed(xml, source, limit=60)
+
+    assert len(items) == 3
+    assert items[0].title.startswith("UK seeks Trump backing")
+    assert items[0].url.startswith("https://www.theguardian.com/world/")
+    assert not items[0].summary, "GAL has no dek; the body comes from the publisher"
+    assert items[0].published_at is not None

@@ -511,3 +511,51 @@ topics:
     - budget
     - fiscal deficit
     - finance ministry
+
+# ---------------------------------------------------------------- editorial
+# Stage 5 policy, as numbers. Spec 7.2: these weights ARE the editorial policy of
+# the paper, so they live here and not in code.
+editorial:
+  weights:
+    authority: 0.30
+    recency: 0.20
+    prominence: 0.15
+    locale: 0.15
+    novelty: 0.10
+    desk_fit: 0.10
+  # exp(-age/tau): news decays in hours, a feature or an op-ed keeps for days
+  tau_hours:
+    news: 8
+    features: 48
+    opinion: 48
+    editorial: 48
+  # spec 7.2: 1.0 India national, 0.9 home state, 0.7 world, 0.5 foreign-domestic
+  locale:
+    home_state: odisha
+    national: 1.0
+    home_state_score: 0.9
+    world: 0.7
+    foreign_domestic: 0.5
+  # spec 7.2: subtractive and separate from the weights, so an exception stays
+  # visible in score_parts when a placement is audited
+  penalties:
+    short_body: 0.15
+    short_body_words: 400
+    press_release: 0.30
+    opinion_headline_in_news: 0.25
+    paywalled_full_text: 0.50
+  # spec 7.5: constraints, not weights - a high score cannot trade these away
+  front_page:
+    max_above_fold: 3
+    min_distinct_desks: 3
+    max_business_or_sport_above_fold: 1
+    fresh_within_hours: 6
+    max_per_source_per_page: 2
+  desk_caps:
+    national: 10
+    world: 8
+    business: 8
+    sport: 8
+    opinion: 5
+    city: 9
+    states: 9
