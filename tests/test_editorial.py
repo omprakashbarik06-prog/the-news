@@ -110,7 +110,7 @@ def test_a_repeat_scores_zero_on_novelty():
 
 def test_greedy_places_the_best_story_per_column_inch_first():
     plan = allocate([cand(1, 0.9), cand(2, 0.8, source="toi"), cand(3, 0.7, source="mint")],
-                    PAGES, now=NOW)
+                    PAGES, now=NOW, sizing={"mode": "fixed"})
     first = plan.placements[0]
     assert first.page == 1 and first.slot == 0 and first.story_id == 1
     assert first.target_ci == 18
@@ -168,3 +168,18 @@ def test_front_page_rules_are_checked_not_assumed():
              2: cand(2, 0.8, section="business", source="toi", headline="Rupee slips")}
     problems = check_front_page(plan, by_id, now=NOW)
     assert any("desks on page 1" in p for p in problems)
+
+
+def test_slots_are_sized_to_the_story_not_the_template():
+    """A 1,400-word story gets the inches it needs; a 200-word one gets a brief."""
+    from paperd.editorial.allocate import slot_ci
+
+    long_story = cand(1, 0.9)
+    long_story.body_words = 1400
+    brief = cand(2, 0.8, source="toi")
+    brief.body_words = 180
+
+    assert slot_ci(long_story, sizing={"mode": "story", "max_ci": 26}) == 26
+    assert slot_ci(brief, sizing={"mode": "story", "min_ci": 4}) == 5.1
+    # a lead may exceed the normal ceiling, but not without bound
+    assert slot_ci(long_story, sizing={"mode": "story", "lead_ci": 20}, is_lead=True) == 20

@@ -1,0 +1,41 @@
+# House style for stage 6, the copy desk. Spec 8.4: this is a config file, not
+# code, because you will argue about it. Check each rule against the style guide
+# of the paper you are imitating before you ship.
+#
+# In heuristic mode the copy desk only deletes and reformats. It never rewrites a
+# sentence, never merges two facts, never supplies a transition. Every remaining
+# word came from the source - which is what lets it run unattended.
+
+version: 1
+
+numerals:
+  words_below: 10          # nine districts, 14 districts
+large_numbers:
+  grouping: indian         # 1,20,000 not 120,000
+  crore_lakh: true         # Rs 1.2 crore, not Rs 12 million
+currency:
+  symbol: "Rs"             # Helvetica has no rupee glyph; "Rs" is the convention
+  brackets: true           # Rs 82.4 crore ($9.9 million)
+dates:
+  format: "%d %B %Y"       # 17 December 2026, no ordinal, no comma
+titles:
+  honorifics: ["Mr", "Ms", "Dr"]   # on second reference
+percent:
+  use_word: true           # 12 percent, not 12%
+  space: true
+units:
+  metric: true
+attribution:
+  verbs: ["said", "told", "added"]  # not claimed, admitted, revealed
+  banned: ["claimed", "admitted", "revealed", "insisted", "slammed", "lashed out"]
+sentences:
+  mean_words: 18
+  max_words: 40            # warned per story, never blocked
+paragraphs:
+  max_words: 90            # split at a sentence boundary above this
+
+fit:
+  words_per_column_inch: 35
+  tolerance: 0.05          # target +/- 5 percent before the cut ladder starts
+  overflow_accept: 0.03    # final rung: accept 3 percent and let the composer absorb it
+  protect_first: 2         # the first two paragraphs are the story

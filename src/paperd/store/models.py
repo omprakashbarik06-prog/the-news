@@ -311,6 +311,13 @@ class PlanSlot(Base):
     target_ci: Mapped[float] = mapped_column(Float, default=0.0)
     score: Mapped[float] = mapped_column(Float, default=0.0)
     above_fold: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: stage 6: the printable copy for this slot
+    copy_text: Mapped[str | None] = mapped_column(Text, default=None)
+    copy_words: Mapped[int] = mapped_column(Integer, default=0)
+    copy_dateline: Mapped[str | None] = mapped_column(String(64), default=None)
+    copy_byline: Mapped[str | None] = mapped_column(String(200), default=None)
+    copy_credit: Mapped[str | None] = mapped_column(String(64), default=None)
+    cut_notes: Mapped[dict | None] = mapped_column(JSON, default=None)
 
     __table_args__ = (Index("ix_plan_page_slot", "edition_date", "page", "slot"),)
 

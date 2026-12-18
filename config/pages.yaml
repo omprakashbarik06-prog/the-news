@@ -12,6 +12,17 @@
 
 words_per_column_inch: 35
 
+# Slot sizing. A real paper sizes the slot to the story: a lead gets 18 to 26
+# inches, a brief 4. The fixed "slots:" list below is the template's default
+# shape; with sizing.mode = story the allocator gives each story the space its
+# own length needs, within these bounds, and drops the lowest-scoring story
+# rather than trimming the ones it prints.
+sizing:
+  mode: story          # story | fixed
+  min_ci: 4
+  max_ci: 26
+  lead_ci: 20          # the page lead may exceed max_ci by this much, never more
+
 pages:
   - page: 1
     name: Front

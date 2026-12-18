@@ -103,9 +103,31 @@ def _eligible(candidate: Candidate, page: dict) -> bool:
     return "any" in desks or candidate.section in desks
 
 
+#: Spec Appendix B's page budget, but sized per story rather than per template.
+DEFAULT_SIZING = {"mode": "story", "min_ci": 4, "max_ci": 26, "lead_ci": 20}
+
+
+def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 35,
+            sizing: dict | None = None, is_lead: bool = False) -> float:
+    """The column inches this story needs, within the template's bounds.
+
+    A newspaper sizes the slot to the story - a lead gets 18 to 26 inches, a brief
+    4 - rather than cutting every story to one fixed size. With ``mode: story``
+    that is what the allocator does: the story keeps its words and the page
+    accommodates fewer stories instead.
+    """
+    cfg = {**DEFAULT_SIZING, **(sizing or {})}
+    if cfg.get("mode") != "story":
+        return 0.0                      # caller keeps the template's fixed slots
+    need = candidate.body_words / max(words_per_column_inch, 1)
+    upper = float(cfg["lead_ci"]) if is_lead else float(cfg["max_ci"])
+    return max(float(cfg["min_ci"]), min(upper, round(need, 1)))
+
+
 def allocate(candidates: list[Candidate], pages: list[dict], *,
              now: dt.datetime, policy: dict | None = None,
-             local_search_iterations: int = 200) -> Plan:
+             local_search_iterations: int = 200, sizing: dict | None = None,
+             words_per_column_inch: int = 35) -> Plan:
     """Greedy by score per column inch, then local search. Returns a plan."""
     policy = policy or {}
     front_cfg = {**DEFAULT_FRONT, **(policy.get("front_page") or {})}
@@ -156,18 +178,32 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
             if not pool:
                 continue
 
-            best = max(pool, key=lambda c: (c.score / max(ci, 1.0), c.score, -c.story_id))
+            sized = slot_ci(best_hint := max(pool, key=lambda c: (c.score, -c.story_id)),
+                            words_per_column_inch=words_per_column_inch,
+                            sizing=sizing, is_lead=(page_no == 1 and slot_index == 0))
+            ci_used = sized or float(ci)
+            # never exceed what is left of the page
+            remaining = float(page["net_ci"]) - sum(
+                p.target_ci for p in plan.placements if p.page == page_no)
+            if ci_used > remaining:
+                if sized:
+                    continue            # this story needs more room than is left
+                ci_used = max(0.0, remaining)
+                if ci_used < 1:
+                    continue
+
+            best = max(pool, key=lambda c: (c.score / max(ci_used, 1.0), c.score, -c.story_id))
             used.add(best.story_id)
             desk_counts[best.section] = desk_counts.get(best.section, 0) + 1
             page_sources[best.source_key] = page_sources.get(best.source_key, 0) + 1
             page_desks.add(best.section)
             plan.placements.append(Placement(
                 page=page_no, slot=slot_index, story_id=best.story_id,
-                section=best.section, target_ci=float(ci), score=best.score,
+                section=best.section, target_ci=float(ci_used), score=best.score,
                 above_fold=above_fold,
             ))
             plan.total_score += best.score
-            plan.ci_used += float(ci)
+            plan.ci_used += float(ci_used)
             placed_here += 1
 
         if placed_here:

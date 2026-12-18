@@ -71,6 +71,14 @@ def _add_missing_columns(engine: Engine) -> None:
             "novelty_why": "TEXT",
             "previous_story_id": "INTEGER",
         },
+        "plan_slots": {
+            "copy_text": "TEXT",
+            "copy_words": "INTEGER",
+            "copy_dateline": "VARCHAR(64)",
+            "copy_byline": "VARCHAR(200)",
+            "copy_credit": "VARCHAR(64)",
+            "cut_notes": "JSON",
+        },
     }
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())

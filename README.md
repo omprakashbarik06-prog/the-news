@@ -58,6 +58,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd cluster [--since 36h] [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 3: group articles into stories, with a corroboration count per story |
 | `paperd enrich [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 4: entities per story, and a new / followup / repeat verdict against the last seven editions |
 | `paperd editorial [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 5: filter, score, allocate the eight pages, and report why each story missed |
+| `paperd copydesk [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 6: strip boilerplate, structure, apply house style, fit each slot to its column inches |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -224,6 +225,50 @@ stories have a body of 250+ words and 878 have none at all. The allocator is not
 problem; stage 1b is. Until `paperd bodies` has run over the full window, and until
 the 25 IP-blocked publishers are reachable, this stage will keep producing a thin
 paper and saying so honestly.
+
+## Stage 6: the copy desk
+
+`paperd copydesk` turns each planned slot into printable copy. Spec 8's governing
+principle is the reason this can run unattended: **in heuristic mode it only
+deletes and reformats.** It never rewrites a sentence, never merges two facts,
+never supplies a transition. A deletion cannot invent a fact.
+
+Order is the spec's, and it matters: strip, then structure, then style, then fit.
+
+| Step | What it does |
+|---|---|
+| `clean.py` | The nine boilerplate categories of spec 8.2, position-aware |
+| `structure.py` | Dateline lifted, byline cleaned, long paragraphs split, first two paragraphs protected |
+| `style.py` | House style from `config/style.yaml` - percent as a word, Indian grouping, crore and lakh, en-dash ranges, neutral attribution verbs |
+| `fit.py` | The ranked paragraph reservoir and the cut ladder of spec 8.5 |
+
+**Three defects found by running it on real copy, not by writing tests:**
+
+1. The cut loop re-picked the same uncuttable paragraph every pass and spun to its
+   guard limit, so a 3,953-word body reached a 630-word slot as 1,543 words. Now a
+   paragraph that cannot be trimmed is blocked once and reported.
+2. Quote protection was taken as "every paragraph carrying a quotation", which in a
+   live blog protects almost everything and the ladder cannot move. The spec says a
+   quote *from the principal actor* - singular - so two are protected, the earliest.
+3. `cut_safe()` counted the straight double quote as both an opener and a closer, so
+   every paragraph looked balanced, including an unbalanced one. Curly quotes are
+   counted separately and straight quotes as pairs.
+
+**The copy is left whole by default.** The story keeps every word it came with and
+the slot is sized to the story, not the other way round: `sizing.mode: story` in
+`config/pages.yaml` gives a 1,400-word report 26 column inches and a 180-word brief
+five, and the page carries fewer stories instead of thinner ones.
+
+The cut ladder exists for the one case that has no alternative: a story that cannot
+fit any page at all. A 3,942-word live blog needs 113 column inches and an A3 page
+has about 95, so it is trimmed to the lead slot and the run says so by name. That is
+what a sub-editor does with a live blog; printing 113 inches of it is not an option.
+
+`paperd copydesk --trim` forces the ladder for every slot, for when you want a fixed
+page shape rather than a faithful one.
+
+Measured on the real edition: 3 slots, 1,460 words against 1,645 targeted, one slot
+under target because the story had no other member to pull copy from.
 
 ## Design decisions
 

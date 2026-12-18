@@ -54,6 +54,13 @@ def load_pages() -> list[dict]:
     return data.get("pages") or []
 
 
+def load_sizing() -> tuple[dict, int]:
+    """The slot-sizing policy and the words-per-column-inch figure."""
+    path = settings.config_dir / "pages.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return data.get("sizing") or {}, int(data.get("words_per_column_inch", 35))
+
+
 def load_policy() -> dict:
     path = settings.config_dir / "desks.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -80,6 +87,7 @@ def build(session: Session, *, edition_date: dt.date | None = None,
 
     pages = load_pages()
     policy = load_policy()
+    sizing, wpc = load_sizing()
     if not pages:
         return report
 
@@ -144,7 +152,8 @@ def build(session: Session, *, edition_date: dt.date | None = None,
             entities=frozenset(story.entities or []),
         ))
 
-    plan = al.allocate(scorable, pages, now=now, policy=policy)
+    plan = al.allocate(scorable, pages, now=now, policy=policy,
+                       sizing=sizing, words_per_column_inch=wpc)
     report.placed = len(plan.placements)
     report.pages_filled = plan.pages_filled
     report.ci_used = plan.ci_used

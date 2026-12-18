@@ -833,6 +833,50 @@ def cmd_editorial(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_copydesk(args: argparse.Namespace) -> int:
+    """Stage 6: clean, structure, style and fit the planned copy."""
+    from paperd.copydesk.build import build as build_copy
+
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+    init_db()
+    with session_scope() as session:
+        report = build_copy(session, edition_date=edition_date,
+                            dry_run=args.dry_run, trim=args.trim)
+    if not report.slots:
+        print("no plan to fill - run `paperd editorial` first")
+        return 0
+    print(f"{report.slots} slots planned, {report.written} written")
+    print(f"  words        : {report.words} of {report.target_words} targeted")
+    print(f"  under target : {report.short}   over target: {report.long}")
+    if report.trimmed:
+        print("  trimmed because no page could hold it whole:")
+        for line in report.trimmed[:6]:
+            print(f"    {line}")
+    if report.need_space:
+        print("  slots that need more room (copy left whole, not cut):")
+        for line in report.need_space[:6]:
+            print(f"    {line}")
+    if report.removed:
+        print("  boilerplate removed:")
+        for reason, count in sorted(report.removed.items(), key=lambda kv: -kv[1]):
+            print(f"    {reason:22} {count}")
+    if report.changes:
+        print("  style changes:", ", ".join(f"{k} x{v}" for k, v in report.changes.items()))
+    if report.warnings:
+        print(f"  long sentences: {len(report.warnings)} (warned, not blocked)")
+    for sample in report.samples:
+        print(f"    {sample}")
+    if args.dry_run:
+        print("\ndry run: nothing written")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     since = parse_since(args.since)
     personal = bool(args.personal_edition or settings.personal_edition)
@@ -1015,6 +1059,13 @@ def build_parser() -> argparse.ArgumentParser:
     editorial.add_argument("--edition-date", default=None)
     editorial.add_argument("--dry-run", action="store_true")
     editorial.set_defaults(func=cmd_editorial)
+
+    copydesk = sub.add_parser("copydesk", help="stage 6: clean, style and fit the copy")
+    copydesk.add_argument("--edition-date", default=None)
+    copydesk.add_argument("--dry-run", action="store_true")
+    copydesk.add_argument("--trim", action="store_true",
+                          help="run the cut ladder instead of leaving the copy whole")
+    copydesk.set_defaults(func=cmd_copydesk)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")
