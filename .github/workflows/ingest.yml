@@ -7,13 +7,16 @@ name: Ingest
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # every three hours
+    # 06:00 IST, every day. GitHub cron is UTC, so 00:30 UTC. A scheduled run can be
+    # delayed by up to fifteen minutes at busy times, and only runs on the default
+    # branch.
+    - cron: "30 0 * * *"
   workflow_dispatch:
     inputs:
       since:
         description: "Only items newer than this (24h, 7d, ISO date)"
         required: false
-        default: "6h"
+        default: "24h"
       limit:
         description: "Max items per source (blank = all)"
         required: false
@@ -22,6 +25,10 @@ on:
 concurrency:
   group: ingest
   cancel-in-progress: false
+
+# publishing the edition as a release needs write access to contents
+permissions:
+  contents: write
 
 jobs:
   ingest:
@@ -32,7 +39,11 @@ jobs:
       # measured on a real run, clustering over 6h while exporting over 48h left
       # 407 of 727 articles with no story_id, which reaches the editorial stage
       # looking like a single-source item. One variable, used by both steps.
-      EXPORT_WINDOW: 48h
+      # The edition window: yesterday 06:00 IST to today 06:00 IST. The job starts at
+      # 06:00 IST, so a 24h lookback IS that window - and a relative window leaves no
+      # gap if GitHub starts the run late. One value drives ingest, cluster and export,
+      # so the paper cannot be built from a different span than the one it fetched.
+      EXPORT_WINDOW: 24h
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -59,9 +70,13 @@ jobs:
       - name: Ingest
         env:
           PAPERD_USER_AGENT: "TheNewsBot/0.1 (+${{ github.server_url }}/${{ github.repository }})"
+          # a manual dispatch may narrow the window for a test; otherwise it is the
+          # same value cluster and export use, so there is one span and not three
+          SINCE: ${{ github.event.inputs.since }}
+          LIMIT: ${{ github.event.inputs.limit }}
         run: |
-          paperd ingest --since "${{ github.event.inputs.since || '6h' }}" \
-                         --limit "${{ github.event.inputs.limit || '25' }}" --json
+          paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
+                        --limit "${LIMIT:-25}" --json
 
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 400
@@ -73,7 +88,9 @@ jobs:
 
       - name: Cluster into stories
         run: |
-          paperd cluster --since "$EXPORT_WINDOW" --edition-date "$(date -u +%F)"
+          echo "edition window: last $EXPORT_WINDOW, ending now ($(date -u +%FT%TZ))"
+          paperd cluster --since "$EXPORT_WINDOW" --until "$(date -u +%FT%TZ)" \
+                         --edition-date "$(date -u +%F)"
 
       - name: Enrich - entities and novelty
         run: paperd enrich --edition-date "$(date -u +%F)"
@@ -103,6 +120,28 @@ jobs:
             data/cache
             data/media
           key: paperd-${{ github.run_id }}
+
+      - name: Publish the edition as a release
+        # The PDF is the deliverable, so it goes where GitHub keeps deliverables: a
+        # release, one per day, downloadable from the Releases page on any device.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="edition-$(date -u +%F)"
+          TITLE="THE NEWS - $(date -u "+%d %B %Y")"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # a re-run on the same day replaces the file instead of failing
+            gh release upload "$TAG" data/edition.pdf --clobber
+          else
+            gh release create "$TAG" data/edition.pdf \
+              --title "$TITLE" \
+              --notes "The edition for $(date -u "+%d %B %Y").
+
+          Download edition.pdf below. It is a broadsheet, 380 x 545 mm, and opens in
+          any PDF reader or phone."
+          fi
+          gh release view "$TAG" --json url --jq '"release: " + .url'
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
