@@ -87,6 +87,7 @@ jobs:
           paperd autofit --model data/pages.json --out data/pages.json
           paperd render --model data/pages.json --out data/edition.pdf
           paperd measure --model data/pages.json
+          paperd gate --model data/pages.json
 
       - name: Export for the editorial stage
         run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
