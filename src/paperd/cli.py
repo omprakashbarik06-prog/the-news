@@ -263,7 +263,13 @@ def _suggest_fallbacks(report: DoctorReport, fallbacks: dict[str, str]):
     existing = {s.key for s in load_source_specs(include_disabled=True)}
     out = []
     for host, keys in sorted(proposals.items()):
-        slug = re.sub(r"[^a-z0-9]+", "-", host.lower().lstrip("www.")).strip("-")
+                # NOT lstrip("www."): that strips every leading w, turning
+        # weekly.isignal.in into eekly.isignal.in.
+        bare = host.lower()
+        if bare.startswith("www."):
+            bare = bare[4:]
+        slug = re.sub(r"[^a-z0-9]+", "-", bare).strip("-")
+
         key = f"gnews-site-{slug}"[:60]
         if key in existing:
             continue
