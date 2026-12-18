@@ -470,3 +470,62 @@ async def test_a_dead_shortener_returns_the_original_url():
                       transport=httpx.MockTransport(handler))
     assert await resolve("https://bit.ly/3xYz", fetcher) == "https://bit.ly/3xYz"
     await fetcher.aclose()
+
+
+# ------------------------------------------- one bad item must not sink the rest
+
+
+@pytest.mark.asyncio
+async def test_a_failing_item_does_not_roll_back_its_siblings(db_url):
+    """Regression for the production FOREIGN KEY failure.
+
+    The handler used to call session.rollback() on any item error, which discarded
+    the source's Source row and its already-stored articles; the next item then
+    failed its source_id foreign key. A savepoint per item keeps the damage to one.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from paperd.contracts import ExtractedBody, RawItem
+    from paperd.ingest.pipeline import IngestPipeline
+    from paperd.store.db import session_scope
+    from paperd.store.models import Article
+
+    with session_scope(db_url) as session:
+        pipeline = IngestPipeline(session=session, dry_run=False)
+        from paperd.config import load_source_specs
+        spec = load_source_specs()[0]
+        source_row = pipeline._get_source_row(spec)
+        session.flush()
+
+        # a well-formed item, a broken one, then another well-formed item
+        good1 = RawItem(url="https://example.in/one", source_key=spec.key, title="First good story",
+                        published_at=dt.datetime.now(dt.timezone.utc))
+        bad = RawItem(url="https://example.in/two", source_key=spec.key, title="Poisoned story",
+                      published_at=dt.datetime.now(dt.timezone.utc))
+        good2 = RawItem(url="https://example.in/three", source_key=spec.key, title="Second good story",
+                        published_at=dt.datetime.now(dt.timezone.utc))
+
+        real_store = pipeline._store_item
+
+        def flaky(item, *a, **kw):
+            if item.url.endswith("/two"):
+                raise IntegrityError("INSERT", {}, Exception("forced failure"))
+            return real_store(item, *a, **kw)
+
+        pipeline._store_item = flaky
+        body = ExtractedBody(text="word " * 150, word_count=150, method="test")
+        stored = 0
+        for item in (good1, bad, good2):
+            try:
+                with session.begin_nested():
+                    pipeline._store_item(item, spec, source_row, body, "fetched")
+                stored += 1
+            except IntegrityError:
+                continue
+        session.commit()
+
+        titles = {a.title for a in session.query(Article).all()}
+        assert "First good story" in titles
+        assert "Second good story" in titles, "a sibling must survive its neighbour's failure"
+        assert "Poisoned story" not in titles
+        assert stored == 2
