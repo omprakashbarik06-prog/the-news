@@ -142,7 +142,10 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
         if box is not None and float(box.get("image_height_in") or 0) > 0:
             report.pictures_placed += 1
 
-    # 2. work the ladder, keeping only the rungs that improve the page
+    # 2. work the ladder. The picture heights are the composer's: this handler used to
+    # grow and shrink them, and its cap - 42 percent of a shallow page's depth - shrank
+    # every photograph to 1.07 in, which is the 77 pt band the operator saw. Placement
+    # is a layout decision and belongs where the spans are decided.
     for attempt in range(1, passes + 1):
         report.passes = attempt
         improved = False
@@ -150,27 +153,14 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
             fill = _page_fill(page, design)
             if fill < TARGET_LOW:
                 box = _picture_box(page)
-                if box is not None and report.grown < 3:
-                    before = fill
-                    current = float(box.get("image_height_in") or 0.0)
-                    if current > 0:
-                        box["image_height_in"] = round(
-                            min(current * 1.18,
-                                _page_depth_in(page) * MAX_PICTURE_SHARE), 2)
-                        _charge_picture(box)
-                    if _page_fill(page, design) > before:
-                        report.grown += 1
-                        improved = True
-                        continue
-            elif fill > 1.02:
-                box = _picture_box(page)
-                current = float((box or {}).get("image_height_in") or 0.0)
-                if current > 0:
-                    box["image_height_in"] = round(
-                        max(current * 0.82, MIN_PICTURE_IN), 2)
-                    _charge_picture(box)
-                    report.shrunk += 1
+                # a picture with no height at all can still be given one
+                if box is not None and not float(box.get("image_height_in") or 0):
+                    box["image_height_in"] = MIN_PICTURE_IN
                     improved = True
+            elif fill > 1.02:
+                report.unactionable.append(
+                    f"p{page.get('page')} at {fill:.0%}: over full, the composer must "
+                    f"give this page fewer columns")
         if not improved:
             break
 
