@@ -27,6 +27,8 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+        env:
+      EXPORT_WINDOW: 48h
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,14 +62,12 @@ jobs:
           paperd stats
           paperd runs --limit 5
 
-      - name: Cluster into stories
+            - name: Cluster into stories
         run: |
-          paperd cluster --since "${{ github.event.inputs.since || '48h' }}" \
-                         --edition-date "$(date -u +%F)"
+          paperd cluster --since "$EXPORT_WINDOW" --edition-date "$(date -u +%F)"
 
-      - name: Export for the editorial stage
-        run: paperd export --out data/edition.jsonl --since 48h --min-words 120
-
+            - name: Export for the editorial stage
+        run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
       - name: Save database + cache
         uses: actions/cache/save@v4
         with:
