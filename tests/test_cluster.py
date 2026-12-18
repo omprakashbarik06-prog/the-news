@@ -191,3 +191,22 @@ def test_export_carries_the_story_fields(db_url):
         assert records, "expected at least one record"
         assert all(r.story_id is not None for r in records)
         assert max(r.corroboration for r in records) == 2
+
+
+def test_export_reports_records_without_a_story():
+    """The check that would have caught the 6h-cluster / 48h-export mismatch."""
+    from paperd.export import EditorialRecord, story_coverage
+
+    def record(i, story_id):
+        return EditorialRecord(
+            id=i, title="t", summary="", body_text="b" * 200, word_count=120,
+            section="national", section_confidence=0.9, topics=[], publisher="p",
+            author=None, url=f"https://example.in/{i}", canonical_url=f"https://example.in/{i}",
+            image_url=None, published_at=None, fetched_at="2026-12-18T00:00:00+00:00",
+            language="en", source_key="k", source_weight=1.0, duplicate_of_id=None,
+            body_status="fetched", story_id=story_id,
+        )
+
+    assert story_coverage([record(1, 5), record(2, 5)]) == (2, 2)
+    linked, total = story_coverage([record(1, 5), record(2, None)])
+    assert (linked, total) == (1, 2), "a record with no story must be counted as such"
