@@ -281,6 +281,13 @@ class IngestPipeline:
         allow_body_fetch = self.fetch_bodies and bool(spec.options.get("fetch_body", True))
 
         async def one(item: RawItem) -> tuple[ExtractedBody, str]:
+                      if item.url_status == "unresolved":
+                # A Google News stub: the publisher URL was never recovered, so
+                # there is nothing to fetch. Requesting it hits news.google.com's
+                # JS shell, which robots.txt disallows, and yields no text.
+                self._reject(None, item.url, item.title, "url_unresolved", "google news stub")
+                return self._summary_body(item), "skipped"
+
             # An adapter that already extracted the body (authed_web) hands it
             # over in extra, so we do not fetch the same page twice.
             pre_extracted = item.extra.get("body_text")
