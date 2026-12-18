@@ -62,7 +62,7 @@ jobs:
 
       - name: Cluster into stories
         run: |
-          paperd cluster --since "${{ github.event.inputs.since || '6h' }}" \
+          paperd cluster --since "${{ github.event.inputs.since || '48h' }}" \
                          --edition-date "$(date -u +%F)"
 
       - name: Export for the editorial stage
