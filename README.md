@@ -62,6 +62,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd layout [--edition-date YYYY-MM-DD] [--out data/pages.json]` | Stage 7: compose pages against the template library and write the page model |
 | `paperd render [--model data/pages.json] [--out data/edition.pdf]` | Stage 9: draw the page model as an A3 PDF |
 | `paperd measure [--model data/pages.json]` | Stage 8: measure column fill, correct what can be corrected, report the rest |
+| `paperd gate [--model data/pages.json] [--strict] [--verbose]` | Stage 10: refuse to ship a page that is wrong |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -525,6 +526,37 @@ out of room and clipped their last paragraph. Worse, the copy was estimated from
 word count, which cannot see that live blogs are made of two-line paragraphs that each
 waste the rest of a line. Both are measured now, and the clipping count fell from 49
 boxes to 12.
+
+## Stage 10: the gate
+
+`paperd gate` is the only stage whose job is refusal. It reads the page model and
+decides whether the edition may print, splitting findings by what a failure means:
+
+| Severity | Meaning | Effect |
+|---|---|---|
+| **blocker** | the page is *wrong* - copy missing, a picture uncredited, a story on the page twice, a signed editorial, an empty page | fails the build |
+| **quality** | the page is legal but poor - a column at 62 percent, a box clipping its last paragraph, a headline below its ladder | reported every run; fails only with `--strict` |
+
+That split is deliberate. A gate that refuses on everything gets switched off in week
+one; a gate that never refuses is decoration. An experimental paper should ship while
+it is being built, but it must never ship something false.
+
+```
+$ paperd gate --model data/pages.json
+PASS pages=20 boxes=96 blockers=0 quality=88
+  [quality] clipped copy: 87
+  [quality] underfull page: 1
+```
+
+**It found a real bug on its first run.** Eight blockers, all the same shape: a story's
+headline box and its continuation were landing on the *same page*, so the reader got
+the same headline twice and the split achieved nothing. The composer now turns the page
+when a story is already on it.
+
+**And it caught its own mistake.** Judging every headline against one 14 pt floor
+flagged 13 pt briefs, which are correctly 13 pt. Each box is now measured against its
+own ladder - which also exposed that the composer was fitting headlines with one kind
+and recording another, so the model now says which ladder it actually used.
 
 ## Design decisions
 
