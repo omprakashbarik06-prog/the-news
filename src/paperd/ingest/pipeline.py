@@ -86,6 +86,8 @@ class IngestPipeline:
         self.taxonomy = taxonomy or default_taxonomy()
         self.fetcher = fetcher
         self.fetch_bodies = self.settings.fetch_bodies if fetch_bodies is None else fetch_bodies
+        #: pictures come with the text unless explicitly switched off
+        self.fetch_media = self.settings.fetch_media
         self.dry_run = dry_run
         self.edition_date = edition_date or edition_date_for(dt.datetime.now(dt.timezone.utc))
         self._semaphore = asyncio.Semaphore(max(1, self.settings.concurrency))
@@ -113,6 +115,7 @@ class IngestPipeline:
 
         owns_fetcher = self.fetcher is None
         fetcher = self.fetcher or Fetcher(self.settings)
+        self.fetcher = fetcher          # media capture reuses the same client
         self.fetcher = fetcher
         try:
             for spec in sources:
@@ -255,6 +258,12 @@ class IngestPipeline:
             try:
                 with self.session.begin_nested():
                     article, is_new = self._store_item(item, spec, source_row, body, body_status)
+                    # Fetch the picture with the story. This pipeline resolves bodies
+                    # itself rather than going through BodyFetcher, so media capture
+                    # lived in a path that ingest never ran - every article arrived
+                    # with an image_url and no file, and the paper printed empty wells.
+                    if is_new and body_status == "fetched" and self.fetch_media:
+                        await self._capture_media(article, body)
             except Exception as exc:  # noqa: BLE001
                 result.errors.append(f"{item.url}: {type(exc).__name__}: {exc}")
                 log.warning("item failed source=%s url=%s err=%s", spec.key, item.url, exc)
@@ -277,6 +286,25 @@ class IngestPipeline:
 
         result.duration_ms = int((time.monotonic() - started) * 1000)
         return result
+
+    async def _capture_media(self, article, body) -> None:
+        """Download the article's picture, and record the attempt either way."""
+        from paperd.ingest.media import MediaStore
+
+        try:
+            store = MediaStore(
+                self.settings.media_dir, self.fetcher,
+                edition_date=str(article.edition_date or "current"),
+            )
+            for record in await store.capture_article(
+                article,
+                caption=getattr(body, "image_caption", None),
+                credit=getattr(body, "image_credit", None),
+                licence="personal" if article.personal_use else None,
+            ):
+                self.session.add(record)
+        except Exception as exc:  # noqa: BLE001 - a picture must never lose the story
+            log.warning("media failed url=%s err=%s", article.url, exc)
 
     # -- body resolution --------------------------------------------------
 

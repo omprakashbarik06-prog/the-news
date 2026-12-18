@@ -47,6 +47,19 @@ WIRE_CREDIT = re.compile(
 IMAGE_CREDIT = re.compile(
     r"^\s*(photo|image|file photo|picture)\s*[:\-]", re.IGNORECASE)
 
+#: A credit glued to the end of a sentence: "...in West Bengal. Photo Credit: Coal
+#: Ministry". The anchored rule above cannot see this one, which is why it survived.
+TRAILING_CREDIT = re.compile(
+    r"\s*(?:\u2014|\u2013|-)?\s*(?:photo|image|picture)\s+(?:credit|courtesy)\s*:.*$",
+    re.IGNORECASE)
+
+#: A bare asset URL, or the tail of one, that a CMS left inside the copy - a media
+#: id that lost its domain still ends in a file extension.
+ASSET_URL = re.compile(r"(https?://\S+|\S+\.(?:jpe?g|png|gif|webp)\b)", re.IGNORECASE)
+#: A UUID-like fragment: a media id with no extension at all.
+ASSET_ID = re.compile(r"^\s*[0-9a-f]{6,}-[0-9a-f]{4}-[0-9a-f]{4}[0-9a-f-]*\s*$",
+                      re.IGNORECASE)
+
 BIO_AFFILIATION = re.compile(
     r"\b(is the author of|is a (senior )?(fellow|columnist|journalist|writer|editor|"
     r"correspondent|researcher|professor)|writes on|tweets at|views are (his|her|their) own|"
@@ -96,6 +109,15 @@ def clean_paragraphs(raw: list[str], *, total: int | None = None) -> Cleaned:
             out.paywall_teaser = True
             out.note("paywall_teaser"); continue
 
+        if TRAILING_CREDIT.search(para):
+            trimmed = TRAILING_CREDIT.sub("", para).strip()
+            if trimmed:
+                out.paragraphs.append(trimmed)
+            out.note("image_credit")
+            continue
+        if ASSET_ID.match(para) or (ASSET_URL.search(para) and len(para.split()) <= 3):
+            out.note("asset_url")
+            continue
         if IMAGE_CREDIT.match(para) and len(para.split()) < 25:
             out.cutlines.append(para.strip())
             out.note("image_credit"); continue

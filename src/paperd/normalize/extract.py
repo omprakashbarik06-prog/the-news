@@ -91,14 +91,23 @@ def _int(value: object) -> int | None:
         return None
 
 
-def _text(value: object) -> str | None:
+def _text(value: object, limit: int | None = 1000) -> str | None:
+    """Clean a JSON-LD value. ``limit`` caps it, which is right for a name or a
+    caption and wrong for a body.
+
+    This helper was used for the article body too, and its 1,000-character cap cut
+    every JSON-LD article at about 180 words - a corpus where no story could be
+    longer than a brief, and the reason the 200-299 word band was empty.
+    """
     if value is None:
         return None
     if isinstance(value, dict):
         value = value.get("name") or value.get("text") or ""
     raw = str(value)
     text = plain_text(raw) if "<" in raw else _squash(raw)
-    return text[:1000] or None
+    if limit is not None:
+        text = text[:limit]
+    return text or None
 
 
 def _iter_jsonld(node: object):
@@ -150,7 +159,9 @@ def extract_jsonld(html: str) -> tuple[str | None, dict[str, object]]:
                 if image_meta.get("image_url"):
                     break
             if body or image_meta:
-                return _text(body), image_meta
+                # a body has no character cap: the fitter decides how much of it
+                # fits a column, and the copy desk never trims
+                return _text(body, limit=None), image_meta
     return None, {}
 
 

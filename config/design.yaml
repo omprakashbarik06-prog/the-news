@@ -1,0 +1,119 @@
+# The design system: Weekendavisen's discipline, adapted to an Indian broadsheet.
+#
+# Two sentences settle every argument (Appendix D):
+#   On form: would this make THE NEWS feel like Weekendavisen - a strict classical
+#     newspaper with quiet visual wit? If not, do not do it.
+#   On substance: would this page be recognisable as a page of The Hindu - right
+#     section, right function, right register, editorial kept apart from Op-Ed?
+#   Keep both true at once, and keep every word of a newsletter writer's work
+#   exactly as they wrote it.
+#
+# What was adapted, and why:
+#   * The grid is eight columns, not six. An Indian broadsheet runs eight; The Hindu
+#     is described as an eight-column broadsheet by two independent fact-checks.
+#   * Weekendavisen's colour switches are louder than The Hindu's register allows.
+#     Here colour lives in the folio and the rules, never in a filled block.
+#   * The wit is quieter than the Danish original: one device per page, not one per
+#     story. Appendix A asks for small and repeatable, not for volume.
+#   * The folio names the edition city first, because Appendix B says identify the
+#     edition before anything else - city pages change the paper's content.
+
+# Typefaces. Neither paper's family can be used here: WEA is A2-TYPE's commercial
+# system, and The Hindu's faces (Interstate, Chronicle, then the serif used in the
+# 2022 redesign) are licensed. So the roles are named after what they do, with a
+# free stand-in chosen for the same reading qualities, and the originals recorded
+# so a licensed build can swap them in one line.
+fonts:
+  # Weekendavisen (2020 redesign, Henrik Kubel / A2-TYPE): WEA Text for body,
+  # WEA New Display for headlines, WEA Sans for captions and standfirsts.
+  #
+  # The Hindu: Chronicle + Interstate from the 2007 redesign; the 2022 Garcia Media
+  # redesign keeps Publico (serif), applied across more weights and sizes. Both
+  # confirmed - the serif by Garcia Media's own account and by Frontline's editor
+  # naming "Publico (serif) and LFT Etica (sans serif)". businessline uses Freight.
+  #
+  # Useful consequence: both papers pair a low-contrast TEXT serif for reading with
+  # a higher-contrast HEADLINE cut of the same family - so one design system serves
+  # both briefs, and the roles below are the right ones for either.
+  serif_body:   {origin: "Publico Text / WEA Text", stand_in: "Noto Serif",       file: "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf"}
+  serif_bold:   {origin: "WEA Text Bold",              stand_in: "Noto Serif Bold",  file: "/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf"}
+  serif_italic: {origin: "WEA Text Italic",            stand_in: "Noto Serif Italic", file: "/usr/share/fonts/truetype/noto/NotoSerif-Italic.ttf"}
+  display:      {origin: "Publico Headline / WEA New Display", stand_in: "Playfair Display", note: "free; The Hindu used it on a 2020 front page, so it is not foreign to the paper"}
+  sans_label:   {origin: "LFT Etica / WEA Sans / Interstate", stand_in: "Noto Sans",  file: "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"}
+  sans_bold:    {origin: "WEA Sans Bold / Interstate", stand_in: "Noto Sans Bold",   file: "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"}
+  masthead:     {origin: "NYT nameplate, custom blackletter since 1851; Engravers' Old English BT is the commercial match", stand_in: "UnifrakturMaguntia", file: "src/paperd/render/fonts/UnifrakturMaguntia-Book.ttf", licence: "SIL OFL 1.1"}
+
+version: 1
+edition_city: Bengaluru
+
+grid:
+  page: broadsheet          # 380 x 545 mm, the Indian standard plate
+  width_mm: 380
+  height_mm: 545
+  columns: 8
+  measure_in: 1.60
+  gutter_pt: 10
+  baseline_pt: 11.0
+
+# One coherent family: serif for reading, sans for labels, display serif for
+# headlines. Spec 9.4's sizes, expressed per role.
+type_scale:
+  # Blackletter, after The New York Times nameplate - custom there since 1851, and
+  # closest commercially to Engravers' Old English BT. That one is Monotype's and
+  # cannot ship; Pirata One (OFL) is the closest free match on weight and setting.
+  # The only ornamental type in the paper.
+  masthead:      {face: blackletter, weight: book, size: 76, leading: 82}
+  lead_headline: {face: serif, weight: bold,    size: 40, leading: 43, ladder: [40, 36, 32, 28]}
+  # an inner page's own lead is a step down from the front-page lead, as in a
+  # real paper - the front page is where the size ladder starts at 34
+  inner_lead:    {face: serif, weight: bold,    size: 30, leading: 33, ladder: [30, 26, 22]}
+  std_headline:  {face: serif, weight: bold,    size: 21, leading: 24, ladder: [21, 19, 17]}
+  brief_headline: {face: serif, weight: bold,    size: 13, leading: 15, ladder: [13, 12]}
+  deck:          {face: serif, weight: regular, size: 13, leading: 16}
+  # 9/11 at a 1.60 in measure sets 23 characters a line - inside the 22 to 35 band
+  # newspaper columns are read in. At A3 the same measure gave 13.8 and looked choppy.
+  body:          {face: serif, weight: regular, size: 9.0, leading: 11.0}
+  label:         {face: sans,  weight: bold,    size: 7.5, leading: 9}
+  folio:         {face: sans,  weight: bold,    size: 8,   leading: 10}
+  pullquote:     {face: serif, weight: italic,  size: 22, leading: 26}
+
+# Appendix B: opinion pages look calmer and more austere than news pages.
+# Density is the share of a template's capacity the copy should fill.
+density_target:
+  front: 0.92
+  national: 0.94
+  states: 0.94
+  city: 0.92
+  world: 0.92
+  business: 0.92
+  sport: 0.90
+  editorial: 0.88
+  opinion: 0.86
+  back: 0.90
+
+# Muted, because the substance brief is austere. Colour marks the section in the
+# folio and the rules; it never fills a block.
+colour:
+  front:     "#111111"
+  national:  "#1f3a5f"
+  states:    "#4a6b5a"
+  city:      "#3d5a6c"
+  world:     "#2e4a5c"
+  business:  "#3a5c3a"
+  sport:     "#5c3a4a"
+  editorial: "#5c3a2e"
+  opinion:   "#6b4a2f"
+  back:      "#4a4a4a"
+
+folio:
+  # edition first, then section, then page - Appendix B's rule made visible
+  format: "{city} \u00b7 {section} \u00b7 {page}"
+  rule_pt: 0.75
+
+devices:
+  # Appendix A: small, repeatable, discoverable. Never one large gimmick.
+  per_page_limit: 1
+  oversized_quote_mark: true
+  spot_illustration: true
+  illustration_sections: [opinion, editorial, city, features]
+  editorial_runs_unsigned: true

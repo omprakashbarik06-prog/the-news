@@ -1,0 +1,558 @@
+"""Assemble the pages: which template, which slot, which devices.
+
+Two briefs bind this module, and they pull in different directions on purpose.
+
+*Appendix A (form)* - Weekendavisen: a strict classical foundation with quiet
+visual wit. So: one coherent type system (serif body, sans labels, display
+headlines), a distinct folio per section, a section colour that signals where the
+reader is, and small repeatable devices - an oversized quote mark, a spot
+illustration - never one large gimmick.
+
+*Appendix B (substance)* - The Hindu: formal, institutional, text-forward, with
+editorial and Op-Ed kept apart. Editorials are unsigned and represent the paper;
+Op-Eds are signed and represent the author. They never share a page.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from paperd.layout.design import Design, load_design
+from paperd.layout.headline import fit_headline
+from paperd.layout.grid import DEFAULT_GRID, Grid, shape_for_ci
+from paperd.render.fonts import register_all
+from paperd.layout.headline import fit_headline
+from paperd.layout.templates import (
+    SECTION_ORDER, PageTemplate, choose_template, templates_for,
+)
+
+#: Appendix A: colour signals the section. Muted, because Appendix B's paper is
+#: austere and a bright palette would fight it.
+SECTION_COLOUR = {
+    "front": "#1a1a1a", "city": "#3d5a6c", "states": "#4a6b5a",
+    "national": "#1f3a5f", "editorial": "#5c3a2e", "opinion": "#6b4a2f",
+    "world": "#2e4a5c", "business": "#3a5c3a", "sport": "#5c3a4a",
+    "back": "#4a4a4a",
+}
+
+#: Appendix B: editorial is unsigned, Op-Ed is signed. The distinction is the
+#: paper's intellectual core, so it is enforced rather than left to the caller.
+UNSIGNED_SECTIONS = {"editorial"}
+SIGNED_SECTIONS = {"opinion", "features"}
+
+#: Appendix A: devices are small and repeatable, not one big gimmick.
+QUOTE_MARK = re.compile(r"[\u201c\"][^\u201d\"]{20,}[\u201d\"]")
+
+
+@dataclass(slots=True)
+class Box:
+    story_id: int
+    slot: str
+    shape: str
+    cols: int
+    rows_in: float
+    ci: float
+    kind: str                     # lead | standard | brief | photo | quote
+    headline: str = ""
+    size: int = 0
+    lines: list[str] = field(default_factory=list)
+    byline: str = ""
+    signed: bool = False
+    dateline: str = ""
+    devices: list[str] = field(default_factory=list)
+    continues_from: int | None = None
+    continues_to: int | None = None
+    words: int = 0
+    #: the printable copy for this box, from stage 6
+    text: str = ""
+    #: the picture, if the article had one that passed the strict gate
+    image_path: str = ""
+    image_credit: str = ""
+    image_caption: str = ""
+    image_height_in: float = 0.0
+    section: str = ""
+
+
+@dataclass(slots=True)
+class Page:
+    number: int
+    section: str
+    template: str
+    folio: str
+    colour: str
+    boxes: list[Box] = field(default_factory=list)
+    density: float = 0.0
+
+    def as_dict(self) -> dict:
+        return {
+            "page": self.number, "section": self.section,
+            "template": self.template, "folio": self.folio, "colour": self.colour,
+            "density": round(self.density, 2),
+            "boxes": [{
+                "story_id": b.story_id, "slot": b.slot, "shape": b.shape,
+                "cols": b.cols, "rows_in": b.rows_in, "ci": round(b.ci, 1),
+                "kind": b.kind, "headline": b.headline, "size": b.size,
+                "lines": b.lines, "byline": b.byline, "signed": b.signed,
+                "dateline": b.dateline, "devices": b.devices,
+                "continues_from": b.continues_from, "continues_to": b.continues_to,
+                "words": b.words, "text": b.text,
+                "image_path": b.image_path, "image_credit": b.image_credit,
+                "image_caption": b.image_caption, "section": b.section,
+                "image_height_in": b.image_height_in,
+            } for b in self.boxes],
+        }
+
+
+@dataclass(slots=True)
+class StoryCopy:
+    """What the composer needs about one story."""
+
+    story_id: int
+    headline: str
+    section: str
+    ci: float
+    words: int = 0
+    byline: str = ""
+    dateline: str = ""
+    text: str = ""
+    image_path: str = ""
+    image_credit: str = ""
+    image_caption: str = ""
+
+
+def _page_kind(section: str) -> str:
+    if section == "editorial":
+        return "opinion"
+    if section == "opinion":
+        return "opinion"
+    if section in ("sport", "back"):
+        return "back"
+    return "news"
+
+
+def _kind_for(slot_shape: str, ci: float) -> str:
+    """The slot's role decides the type size, not the copy's length.
+
+    Measuring by ci alone gave a 2-column sidebar a 22 pt headline because its copy
+    happened to be long, and the front page then read as two competing leads.
+    """
+    if slot_shape == "photo":
+        return "photo"
+    if slot_shape == "quote":
+        return "quote"
+    if slot_shape == "brief" or ci <= 3:
+        return "brief"
+    if slot_shape.startswith("lead"):
+        return "lead"
+    return "standard"
+
+
+#: Devices that are a rule, not a flourish: they always apply.
+STRUCTURAL_DEVICES = {"no_byline"}
+
+#: Devices that are Appendix A's "jazz riffs": rationed, one per page.
+DECORATIVE_DEVICES = {"oversized_quote_mark", "spot_illustration"}
+
+
+def _devices_for(copy: StoryCopy, section: str, design: Design) -> list[str]:
+    """Appendix A's small, repeatable wit, plus Appendix B's structural rules."""
+    devices: list[str] = []
+    if QUOTE_MARK.search(copy.text or ""):
+        devices.append("oversized_quote_mark")
+    if copy.image_path:
+        devices.append("photo")
+    elif design.allows_illustration(section) and copy.ci >= 12:
+        devices.append("spot_illustration")
+    if design.unsigned(section):
+        devices.append("no_byline")
+    return devices
+
+
+def compose_page(number: int, section: str, copies: list[StoryCopy],
+                 *, grid: Grid | None = None, design: Design | None = None) -> Page:
+    """One page: choose a template, fill its slots, set the folios and devices."""
+    grid = grid or DEFAULT_GRID
+    design = design or load_design()
+    # fit each headline in the face it will be drawn in: measuring in Helvetica and
+    # drawing in a serif let lines run past their box and collide with the next story
+    faces = register_all()
+    kind = "front" if number == 1 else _page_kind(section)
+    pool = templates_for(kind if number > 1 else "front")
+    ci_needs = [c.ci for c in copies]
+    template: PageTemplate = choose_template(pool, ci_needs)
+
+    page = Page(number=number, section=section, template=template.name,
+                folio=design.folio(section, number),
+                colour=design.section_colour(section))
+
+    ordered = sorted(copies, key=lambda c: -c.ci)
+    slots = sorted(template.copy_slots, key=lambda s: -s.capacity)
+    used_capacity = 0.0
+
+    for index, copy in enumerate(ordered):
+        slot = slots[index] if index < len(slots) else slots[-1]
+        cols = slot.cols
+        width = grid.span_width_pt(cols)
+        is_lead = index == 0 and number == 1
+        kind = _kind_for(slot.shape, copy.ci)
+        # the front page starts its ladder at 34 pt; an inner page's own lead is a
+        # step down, which is how a real paper separates page 1 from page 5
+        ladder_kind = "lead" if is_lead else ("inner_lead" if index == 0 else kind)
+        fitted = fit_headline(
+            copy.headline, width,
+            ladder=design.ladder(ladder_kind),
+            max_lines=3 if is_lead else 2,
+            font=faces["display" if is_lead else "serif_bold"].name,
+        )
+        signed = (not design.unsigned(section)) and bool(copy.byline)
+        page.boxes.append(Box(
+            story_id=copy.story_id, slot=slot.id, shape=shape_for_ci(copy.ci),
+            cols=cols, rows_in=round(grid.rows_to_ci(grid.ci_to_rows(copy.ci)), 2),
+            ci=copy.ci, kind=_kind_for(slot.shape, copy.ci),
+            headline=fitted.text, size=fitted.size, lines=fitted.lines,
+            byline="" if design.unsigned(section) else copy.byline,
+            signed=signed, dateline=copy.dateline,
+            devices=_devices_for(copy, section, design), words=copy.words,
+            text=copy.text, image_path=copy.image_path,
+            image_credit=copy.image_credit, image_caption=copy.image_caption,
+            section=section,
+        ))
+        used_capacity += slot.capacity
+
+    # Appendix A: the wit is small and repeatable, not loud. Structural devices
+    # (an unsigned editorial) always apply; the decorative ones are rationed to
+    # one per page, given to the highest-ranked story that wants one, so a page
+    # cannot become a fairground of quote marks.
+    budget = max(0, design.devices_per_page)
+    for box in page.boxes:
+        structural = [d for d in box.devices if d in STRUCTURAL_DEVICES]
+        decorative = [d for d in box.devices if d in DECORATIVE_DEVICES]
+        keep = list(structural)
+        if decorative and budget > 0:
+            keep.append(decorative[0])
+            budget -= 1
+        box.devices = keep
+
+    # Measure the copy instead of estimating it. A word count cannot see that live
+    # blogs are made of short paragraphs, each of which ends mid-line and wastes the
+    # rest of it - which is why boxes kept running out of room and clipping the last
+    # paragraph. The headline, dateline and byline sit at the top of EVERY column, so
+    # they cost their depth times the span.
+    for box in page.boxes:
+        text_pt = _laid_out_height(box.text, box.cols)
+        furniture_pt = float(box.size or 18) * 1.15 * max(1, len(box.lines or [1]))
+        furniture_pt += 10 if box.dateline else 0
+        furniture_pt += 12 if box.byline else 0
+        if text_pt > 0:
+            box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * box.cols
+
+    # Place the picture BEFORE packing. Adding it afterwards made the box outgrow the
+    # row it had already been given, and the renderer clipped the end of the story.
+    for box in page.boxes:
+        if not box.image_path:
+            continue
+        depth = box.ci / max(1, box.cols)
+        width_in = 1.60 * box.cols
+        natural = width_in / 1.5              # a standard 3:2 frame
+        box.image_height_in = round(max(1.8, min(natural, depth * 0.35)), 2)
+
+    _fill_measure(page, grid)
+    page.density = min(1.0, sum(c.ci for c in copies) / max(template.total_capacity, 1))
+    return page
+
+
+def _laid_out_height(text: str, cols: int, grid: Grid | None = None) -> float:
+    """Height in points that this copy takes in ONE column of the box's measure."""
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph
+
+    from paperd.layout.design import load_design
+    from paperd.render.fonts import register_all
+
+    if not text.strip():
+        return 0.0
+    g = grid or DEFAULT_GRID
+    design = load_design()
+    body = design.type_scale.get("body", {})
+    style = ParagraphStyle("m", fontName=register_all()["serif_body"].name,
+                           fontSize=float(body.get("size", 9)),
+                           leading=float(body.get("leading", 11)))
+    width = (g.span_width_pt(cols) - (cols - 1) * g.gutter_pt) / cols
+    total = 0.0
+    for para in [p.strip() for p in text.split("\n\n") if p.strip()]:
+        _, h = Paragraph(para, style).wrap(width, 100_000)
+        total += h
+    return total
+
+
+def _fill_measure(page: Page, grid: Grid) -> None:
+    """Widen boxes until the row uses every column.
+
+    A template's slots rarely sum to exactly the measure, and the leftover showed up
+    as a strip of white down the right-hand edge. A real page has no such strip: the
+    copy expands into the space.
+    """
+    if not page.boxes:
+        return
+    used = sum(b.cols for b in page.boxes)
+    spare = grid.columns - used
+    while spare > 0:
+        # give it to the story with the most copy, which needs it most
+        widest = max(page.boxes, key=lambda b: (b.ci, b.cols))
+        if widest.cols >= grid.columns:
+            break
+        widest.cols += 1
+        spare -= 1
+
+
+#: How much of a page the text frame offers, in column inches. The broadsheet is
+#: 21.46 in tall; masthead, folio and foot leave about 19.0 in of frame per column.
+FRAME_CI_PER_COLUMN = 19.0
+
+
+def _chunk_paragraphs(paras: list[str], budget_words: int,
+                      *, span: int | None = None, capacity_ci: float | None = None
+                      ) -> list[list[str]]:
+    """Split paragraphs into chunks that fit.
+
+    With ``span`` and ``capacity_ci`` the budget is the *measured* height, which is
+    what actually decides fit - a word budget is a poor proxy for live-blog copy made
+    of two-line paragraphs.
+    """
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    used = 0
+
+    def fits(candidate: list[str]) -> bool:
+        if span is None or capacity_ci is None:
+            return sum(len(p.split()) for p in candidate) <= budget_words
+        return _laid_out_height("\n\n".join(candidate), span) <= capacity_ci * 72.0
+
+    for para in paras:
+        if current and not fits(current + [para]):
+            chunks.append(current)
+            current = [para]
+        else:
+            current.append(para)
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _split_for_continuation(page: Page, grid: Grid) -> tuple[Page, list[Page]]:
+    """Break any box that cannot fit a frame onto following pages.
+
+    A story that needs more inches than a page holds is not trimmed and not dropped:
+    it runs on, with "continued" set both ways, and the paper grows. Chunks are cut
+    by a *word budget* - capacity in column inches times the words an inch holds -
+    because cutting by paragraph count left the first chunk three times too long.
+    """
+    from paperd.layout.grid import words_per_column_inch
+
+    per_ci = words_per_column_inch()
+    extra: list[Page] = []
+    number = page.number
+
+    for box in list(page.boxes):
+        capacity_ci = box.cols * FRAME_CI_PER_COLUMN
+        if box.ci <= capacity_ci or not box.text.strip():
+            continue
+        paras = [p for p in box.text.split("\n\n") if p.strip()]
+        if len(paras) < 2:
+            continue
+        # the first chunk stays in the original box; everything after it lands on a
+        # full-measure page, so it is cut to THAT capacity - cutting it to the
+        # original box left the continuation pages two-thirds empty
+        span = grid.columns
+        cont_capacity = span * FRAME_CI_PER_COLUMN
+        head_chunks = _chunk_paragraphs(paras, int(capacity_ci * per_ci),
+                                        span=box.cols, capacity_ci=capacity_ci)
+        if len(head_chunks) < 2:
+            continue
+        head = head_chunks[0]
+        rest_paras = [p for c in head_chunks[1:] for p in c]
+        # Balance the split. Filling each continuation to capacity leaves a stub on
+        # the last one - a page with nine inches of white at the foot. Real papers
+        # divide the remainder evenly across the pages the story needs.
+        rest_words = sum(len(p.split()) for p in rest_paras)
+        budget = int(cont_capacity * per_ci)
+        pages_needed = max(1, -(-rest_words // budget))     # ceil
+        balanced = max(1, rest_words // pages_needed)
+        rest = _chunk_paragraphs(rest_paras, balanced,
+                                 span=span, capacity_ci=cont_capacity)
+        box.text = "\n\n".join(head)
+        box.words = len(" ".join(head).split())
+        box.ci = min(capacity_ci, box.words / per_ci)
+        box.continues_to = number + 1
+
+        for chunk in rest:
+            number += 1
+            spill = Page(number=number, section=page.section, template="continuation",
+                         folio=page.folio.replace(f"\u00b7 {page.number}",
+                                                  f"\u00b7 {number}"),
+                         colour=page.colour)
+            words = len(" ".join(chunk).split())
+            # a continuation page is not a column of the original page: it uses the
+            # full measure, which is what stops three columns of white on the right
+            cont_head = f"{box.headline} (continued)"
+            from paperd.layout.headline import fit_headline
+            from paperd.render.fonts import register_all as _reg
+            fitted = fit_headline(cont_head, grid.span_width_pt(span),
+                                  ladder=[20, 18, 16, 14], max_lines=2,
+                                  font=_reg()["display"].name)
+            carry = Box(
+                story_id=box.story_id, slot="c1", shape="lead5", cols=span,
+                rows_in=FRAME_CI_PER_COLUMN,
+                ci=min(cont_capacity, words / per_ci),
+                kind="standard",
+                headline=fitted.text, size=fitted.size, lines=fitted.lines,
+                byline=box.byline, signed=box.signed, dateline="",
+                devices=[], words=words, text="\n\n".join(chunk),
+                continues_from=number - 1,
+            )
+            spill.boxes.append(carry)
+            spill.density = min(1.0, carry.ci / cont_capacity)
+            extra.append(spill)
+    return page, extra
+
+
+def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
+          design: Design) -> list[Page]:
+    """Flow boxes into pages: fill the measure across, then down, then turn the page.
+
+    One story per page is not a newspaper - a 500-word story on a broadsheet leaves
+    sixteen inches of white. This packs rows until the page's depth is spent, then
+    starts the next page, which is what makes the columns run to the margin.
+    """
+    import math
+
+    MIN_SPAN = 2
+
+    def spans_for(row: list[Box]) -> list[int] | None:
+        """Columns per box: enough that each fits a page, then shared out by copy."""
+        floors = [max(MIN_SPAN, math.ceil((b.ci / FRAME_CI_PER_COLUMN)))
+                  for b in row]
+        if sum(floors) > grid.columns:
+            return None
+        spans = list(floors)
+        total = sum(b.ci for b in row) or 1.0
+        for _ in range(grid.columns - sum(spans)):
+            share = [grid.columns * b.ci / total - sp for b, sp in zip(row, spans)]
+            spans[max(range(len(row)), key=lambda i: share[i])] += 1
+        return spans
+
+    def depth_of(row: list[Box], spans: list[int]) -> float:
+        """A box's depth is its copy plus its picture."""
+        return max(b.ci / sp + float(getattr(b, "image_height_in", 0.0))
+                   for b, sp in zip(row, spans))
+
+    pages: list[Page] = []
+    number = first_page - 1
+    page: Page | None = None
+    row: list[Box] = []
+    used = 0.0                      # column-inches spent down the page
+
+    def close_row() -> bool:
+        nonlocal row, used
+        if not row:
+            return True
+        spans = spans_for(row)
+        if spans is None:
+            return False
+        for box, span in zip(row, spans):
+            box.cols = span
+        used += depth_of(row, spans) + 0.2
+        row = []
+        return True
+
+    def new_page() -> None:
+        nonlocal number, page, used, row
+        if row:
+            close_row()
+        number += 1
+        page = Page(number=number, section=section,
+                    template="front" if not pages else "packed",
+                    folio=design.folio(section, number),
+                    colour=design.section_colour(section))
+        pages.append(page)
+        used = 0.0
+
+    new_page()
+    for box in boxes:
+        trial = row + [box]
+        spans = spans_for(trial)
+        fits = (spans is not None
+                and used + depth_of(trial, spans) <= FRAME_CI_PER_COLUMN)
+        if row and not fits:
+            close_row()
+            trial = [box]
+            spans = spans_for(trial)
+            if used + depth_of(trial, spans) > FRAME_CI_PER_COLUMN:
+                new_page()
+        if spans is None:                 # a box that cannot fit any row: give it 8
+            box.cols = grid.columns
+        row.append(box)
+        page.boxes.append(box)
+
+    close_row()
+
+    # a page is named for the section most of its boxes come from, so the folio does
+    # not say FRONT over a page of business copy
+    for page in pages:
+        counts: dict[str, int] = {}
+        for box in page.boxes:
+            if box.section:
+                counts[box.section] = counts.get(box.section, 0) + 1
+        if counts:
+            page.section = max(counts, key=lambda k: counts[k])
+            page.folio = design.folio(page.section, page.number)
+            page.colour = design.section_colour(page.section)
+        for index, box in enumerate(page.boxes):
+            continued = "(continued)" in box.headline
+            if continued:
+                kind = "brief" if box.ci < 12 else "standard"
+            elif index == 0:
+                kind = "inner_lead"
+            else:
+                kind = "standard"
+            fitted = fit_headline(
+                box.headline, grid.span_width_pt(box.cols),
+                ladder=design.ladder(kind), max_lines=3 if index == 0 else 2,
+                font=register_all()["display" if index == 0 else "serif_bold"].name,
+            )
+            box.headline, box.size, box.lines = fitted.text, fitted.size, fitted.lines
+        page.density = min(1.0, sum(b.ci for b in page.boxes)
+                           / max(FRAME_CI_PER_COLUMN * grid.columns, 1))
+    return pages
+
+
+def compose(pages: dict[int, tuple[str, list[StoryCopy]]], *,
+            grid: Grid | None = None, design: Design | None = None) -> list[Page]:
+    """Compose the edition: rank into boxes, then pack the boxes into pages."""
+    grid = grid or DEFAULT_GRID
+    design = design or load_design()
+
+    # build the boxes for each planned page, in plan order
+    all_boxes: list[Box] = []
+    first_section = "front"
+    for index, number in enumerate(sorted(pages)):
+        section, copies = pages[number]
+        if not copies:
+            continue
+        if index == 0:
+            first_section = section
+        composed = compose_page(number, section, copies, grid=grid, design=design)
+        composed, extra = _split_for_continuation(composed, grid)
+        all_boxes.extend(composed.boxes)
+        for spill in extra:
+            all_boxes.extend(spill.boxes)
+
+    return _pack(all_boxes, first_section, 1, grid, design)
+
+
+def section_order_index(section: str) -> int:
+    try:
+        return SECTION_ORDER.index(section)
+    except ValueError:
+        return len(SECTION_ORDER)

@@ -198,3 +198,16 @@ def test_a_story_longer_than_its_slot_is_never_trimmed():
     assert out.words == words
     assert out.cuts == []
     assert out.composer_notes and "grow the slot" in out.composer_notes[0]
+
+
+def test_a_credit_glued_to_a_sentence_is_stripped_not_kept():
+    """'…in West Bengal. Photo Credit: Coal Ministry' survived the anchored rule."""
+    cleaned = clean_paragraphs([
+        "Rescuers reached the mine in West Bengal. Photo Credit: Coal Ministry",
+        "7c5adc01-0418-414e-a9c9-40bcd9f1511e.jpg",
+        "Real copy follows here.",
+    ])
+    assert cleaned.paragraphs == [
+        "Rescuers reached the mine in West Bengal.", "Real copy follows here."]
+    assert cleaned.removed["image_credit"] == 1
+    assert cleaned.removed["asset_url"] == 1

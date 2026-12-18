@@ -886,6 +886,133 @@ def cmd_copydesk(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_layout(args: argparse.Namespace) -> int:
+    """Stage 7: compose the pages and write the page model."""
+    from pathlib import Path
+
+    from paperd.layout.build import build as build_layout, write_model
+
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+    init_db()
+    with session_scope() as session:
+        report = build_layout(session, edition_date=edition_date)
+    if not report.pages:
+        print("no plan to lay out - run `paperd editorial` and `paperd copydesk` first")
+        return 0
+    print(f"{report.pages} pages, {report.boxes} boxes, {report.stories} stories, "
+          f"{report.words} words")
+    print(f"  sections  : {', '.join(report.sections)}")
+    print(f"  templates : {', '.join(f'{k} x{v}' for k, v in report.templates.items())}")
+    print(f"  editorials unsigned: {report.unsigned_editorials}")
+    if report.low_density:
+        print("  thin pages (below 85 percent, a quality-gate defect):")
+        for line in report.low_density[:6]:
+            print(f"    {line}")
+    for page in report.model:
+        heads = " | ".join(b["headline"][:34] for b in page["boxes"][:3])
+        print(f"    p{page['page']} {page['folio']:16} {page['template']:22} {heads}")
+    if args.out:
+        written = write_model(report.model, Path(args.out))
+        print(f"\nwrote {written} pages to {args.out}")
+    return 0
+
+
+def cmd_autofit(args: argparse.Namespace) -> int:
+    """The dynamic handler: place pictures, align, and fill every page."""
+    from pathlib import Path
+
+    import json as _json
+
+    from paperd.layout.autofit import autofit
+    from paperd.layout.design import load_design
+    from paperd.render.pdf import load_model
+
+    model_path = Path(args.model)
+    if not model_path.exists():
+        print(f"no page model at {args.model} - run `paperd layout` first")
+        return 2
+    model = load_model(model_path)
+    report = autofit(model, load_design(), passes=args.passes)
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(_json.dumps(model, indent=1, default=str), encoding="utf-8")
+
+    print(report.summary())
+    for state in report.pages:
+        picture = f" picture={state.picture_in:.1f}in" if state.picture_in else ""
+        print(f"  p{state.page:>2} {state.verdict:5} fill={state.fill:4.0%} "
+              f"boxes={state.boxes}{picture}")
+    if report.unactionable:
+        print("  could not be filled here:")
+        for line in report.unactionable[:5]:
+            print(f"    {line}")
+    print(f"  wrote {out}")
+    return 0
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    """Stage 9: draw the page model as a PDF."""
+    from pathlib import Path
+
+    from paperd.render.pdf import load_model, render
+
+    model_path = Path(args.model)
+    if not model_path.exists():
+        print(f"no page model at {args.model} - run `paperd layout` first")
+        return 2
+    model = load_model(model_path)
+    report = render(model, Path(args.out))
+    print(f"rendered {report.pages} pages, {report.drawn_boxes} boxes -> {report.out}")
+    if report.font_fallbacks:
+        print(f"  fonts on fallback: {', '.join(report.font_fallbacks)}")
+    if report.overflow_boxes:
+        print(f"  boxes whose copy did not fit: {len(report.overflow_boxes)}")
+        for line in report.overflow_boxes[:5]:
+            print(f"    {line}")
+    return 0
+
+
+def cmd_measure(args: argparse.Namespace) -> int:
+    """Stage 8: measure how full each column is, and correct what can be corrected."""
+    from pathlib import Path
+
+    from paperd.layout.design import load_design
+    from paperd.qa.measure import adjust
+    from paperd.render.pdf import load_model
+
+    model_path = Path(args.model)
+    if not model_path.exists():
+        print(f"no page model at {args.model} - run `paperd layout` first")
+        return 2
+    design = load_design()
+    report = adjust(load_model(model_path), design, passes=args.passes)
+
+    print(report.summary())
+    for page in report.pages:
+        boxes = ", ".join(f"{b.slot} {b.fill:.0%}" for b in page.boxes)
+        print(f"  p{page.page} {page.section:10} worst={page.worst:4.0%} "
+              f"mean={page.mean:4.0%} {page.verdict:6} | {boxes}")
+    if report.adjustments:
+        print("  corrections:")
+        for line in report.adjustments:
+            print(f"    {line}")
+    if report.unactionable:
+        print("  could not be corrected here:")
+        for line in report.unactionable[:6]:
+            print(f"    {line}")
+    if report.defects:
+        print(f"  defects (below 85 percent, stage 10 would refuse these): "
+              f"{', '.join(report.defects)}")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     since = parse_since(args.since)
     personal = bool(args.personal_edition or settings.personal_edition)
@@ -1075,6 +1202,27 @@ def build_parser() -> argparse.ArgumentParser:
     copydesk.add_argument("--trim", action="store_true",
                           help="run the cut ladder instead of leaving the copy whole")
     copydesk.set_defaults(func=cmd_copydesk)
+
+    layout = sub.add_parser("layout", help="stage 7: compose pages from the plan")
+    layout.add_argument("--edition-date", default=None)
+    layout.add_argument("--out", default="data/pages.json", help="where to write the page model")
+    layout.set_defaults(func=cmd_layout)
+
+    render = sub.add_parser("render", help="stage 9: draw the page model as a PDF")
+    render.add_argument("--model", default="data/pages.json", help="page model to draw")
+    render.add_argument("--out", default="data/edition.pdf")
+    render.set_defaults(func=cmd_render)
+
+    measure = sub.add_parser("measure", help="stage 8: measure column fill and correct it")
+    measure.add_argument("--model", default="data/pages.json")
+    measure.add_argument("--passes", type=int, default=3)
+    measure.set_defaults(func=cmd_measure)
+
+    autofit = sub.add_parser("autofit", help="place pictures and fill every page")
+    autofit.add_argument("--model", default="data/pages.json")
+    autofit.add_argument("--out", default="data/pages.json")
+    autofit.add_argument("--passes", type=int, default=4)
+    autofit.set_defaults(func=cmd_autofit)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")
