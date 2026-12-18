@@ -55,6 +55,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd sources-add --name X --homepage URL [--write]` | Register a publication: derives `/feed`, verifies it parses, only then writes it |
 | `paperd doctor [--all] [--json]` | Why each source is or is not answering, by cause, plus coverage |
 | `paperd opml import FILE [--aggregator feedly] [--emit-yaml]` | Bulk-add a Feedly / Inoreader / Ground News OPML export |
+| `paperd cluster [--since 36h] [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 3: group articles into stories, with a corroboration count per story |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -118,6 +119,28 @@ config/newsletters.yaml ─┴─> SourceSpec ──> adapter (rss | substack | 
 | `src/paperd/export.py` | The contract with stage 2. |
 
 ---
+
+## Stage 3: articles become stories
+
+`paperd cluster --since 36h` groups the window's articles into stories, and each
+story carries the number that matters downstream: **how many distinct outlets
+reported it**. Twelve copies of one wire story are one story that twelve newsrooms
+judged important - a prominence signal, and the pool the copy desk draws on to fill
+a short slot.
+
+Similarity is entity overlap plus token Jaccard, because cosine needs an embedding
+model this project does not carry offline. Three guards keep single linkage honest,
+each added after a measured failure rather than in advance:
+
+| Guard | Value | What it stopped |
+|---|---|---|
+| Shared entities | at least 2 | nothing on its own |
+| Entity-set Jaccard | at least 0.30 | chained 40 unrelated Hindu stories through "keralam" and "court" |
+| One shared entity must be rare | in at most 2% of the window | chained a car-tariff story to a box-office story through "china" |
+
+Measured on a real 48-hour window of 1,318 articles: 1,155 stories, 66 carried by
+more than one outlet, largest 15 members. Re-running is idempotent - it deletes the
+edition's stories and rewrites them, so tuning a threshold costs nothing.
 
 ## Design decisions
 
