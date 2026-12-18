@@ -60,6 +60,10 @@ jobs:
         run: |
           paperd stats
           paperd runs --limit 5
+              - name: Cluster into stories
+        run: |
+          paperd cluster --since "${{ github.event.inputs.since || '6h' }}" \
+                         --edition-date "$(date -u +%F)"
 
       - name: Export for the editorial stage
         run: paperd export --out data/edition.jsonl --since 48h --min-words 120
