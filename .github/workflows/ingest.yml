@@ -63,6 +63,9 @@ jobs:
           paperd ingest --since "${{ github.event.inputs.since || '6h' }}" \
                          --limit "${{ github.event.inputs.limit || '25' }}" --json
 
+      - name: Fetch pictures for stories already stored
+        run: paperd media --limit 400
+
       - name: Report
         run: |
           paperd stats
