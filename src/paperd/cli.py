@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import sys
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -182,7 +183,6 @@ def _config_problem(spec) -> str | None:
 
 async def _doctor(specs, limit: int, fallbacks: dict[str, str] | None = None) -> DoctorReport:
     """Probe every source once and say why it did or did not answer."""
-    from urllib.parse import urlsplit
 
     from paperd.ingest.adapters import get_adapter
 
@@ -255,7 +255,6 @@ def _suggest_fallbacks(report: DoctorReport, fallbacks: dict[str, str]):
     One query per host, not per source: nine Mint feeds on livemint.com need one
     `site:livemint.com` source, not nine.
     """
-    from urllib.parse import urlsplit
 
     proposals: dict[str, list[str]] = {}
     for item in report.diagnoses:
@@ -537,7 +536,9 @@ async def _probe_feed(candidates: list[str], limit: int = 2):
     from paperd.contracts import SourceSpec
 
     async with Fetcher() as fetcher:
-        for url in candidates:
+        # honour the limit: probing every candidate hits hosts we only meant to try
+        # one or two of, and takes longer for no better answer
+        for url in candidates[:limit]:
             try:
                 response = await fetcher.get(url, max_bytes=2_000_000, check_robots=False)
             except FetchError as exc:
@@ -928,7 +929,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from paperd.layout.design import load_design
-    from paperd.qa.gate import BLOCKER, QUALITY, gate
+    from paperd.qa.gate import BLOCKER, gate
     from paperd.render.pdf import load_model
 
     model_path = Path(args.model)

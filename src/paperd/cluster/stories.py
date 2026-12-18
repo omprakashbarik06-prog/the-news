@@ -204,7 +204,7 @@ def build_clusters(articles: list[ArticleView],
         groups.setdefault(uf.find(idx), []).append(idx)
 
     stories: list[Story] = []
-    for root, indexes in sorted(groups.items()):
+    for _root, indexes in sorted(groups.items()):
         members = [views[i] for i in indexes]
 
         # cap: keep the strongest 40, the rest become singletons of their own
