@@ -126,6 +126,31 @@ class Fetcher:
         if self._owns_client:
             await self._client.aclose()
 
+    async def redirect_target(self, url: str, *, method: str = "HEAD") -> str | None:
+        """One redirect hop: the Location header, or None if there was no redirect.
+
+        Used to resolve link shorteners (normalize/shorteners.py). Deliberately a
+        separate, tiny method: no retries, no body, no robots check - a shortener
+        is a redirector, not a page we read.
+        """
+        host = urlsplit(url).netloc.lower()
+        host_slots = self._host_slots.setdefault(
+            host, asyncio.Semaphore(max(1, self.settings.max_per_host))
+        )
+        await self._pacer.wait(host, self.settings.per_host_delay)
+        try:
+            self.request_count += 1
+            async with self._global_slots, host_slots:
+                if method.upper() == "HEAD":
+                    response = await self._client.head(url, follow_redirects=False)
+                else:
+                    response = await self._client.get(url, follow_redirects=False)
+        except httpx.HTTPError as exc:
+            raise FetchError(url, "redirect probe failed", None, kind="connect") from exc
+        if response.status_code in (301, 302, 303, 307, 308):
+            return response.headers.get("location")
+        return None
+
     async def get(
         self,
         url: str,

@@ -35,6 +35,7 @@ from paperd.cluster.simhash import (
     to_signed,
 )
 from paperd.config import is_suppressed, load_suppression
+from paperd.normalize import shorteners
 from paperd.normalize.canonical import canonicalize_url, content_hash
 from paperd.store.models import (
     Article,
@@ -220,8 +221,13 @@ class IngestPipeline:
             result.duration_ms = int((time.monotonic() - started) * 1000)
             return result
 
-        # 1. Drop items we already have by canonical URL (one indexed query).
+        # 0. Resolve link shorteners first: identity is computed from the URL, so
+        #    a bit.ly link and the publisher's own link must be the same article.
         candidates = fetched.items
+        if not self.dry_run and self.fetcher is not None:
+            candidates = await self._resolve_shorteners(candidates)
+
+        # 1. Drop items we already have by canonical URL (one indexed query).
         known = self._known_canonical_urls([canonicalize_url(i.url) for i in candidates])
         fresh: list[RawItem] = []
         for item in candidates:
@@ -286,9 +292,7 @@ class IngestPipeline:
                 # there is nothing to fetch. Requesting it hits news.google.com's
                 # JS shell, which robots.txt disallows, and yields no text.
                 self._reject(None, item.url, item.title, "url_unresolved", "google news stub, publisher url never recovered")
-
                 return self._summary_body(item), "skipped"
-
             # An adapter that already extracted the body (authed_web) hands it
             # over in extra, so we do not fetch the same page twice.
             pre_extracted = item.extra.get("body_text")
@@ -510,6 +514,25 @@ class IngestPipeline:
                 detail=detail[:500],
             )
         )
+
+    async def _resolve_shorteners(self, items: list[RawItem]) -> list[RawItem]:
+        """Follow link shorteners so the canonical URL is the publisher's own.
+
+        Only URLs whose host is a known shortener cost a request; everything else
+        is returned untouched.
+        """
+        targets = [i for i in items if shorteners.is_shortener(i.url)]
+        if not targets:
+            return items
+        for item in targets:
+            try:
+                resolved = await shorteners.resolve(item.url, self.fetcher)
+            except Exception:  # a shortener must never break the run
+                continue
+            if resolved and resolved != item.url:
+                item.extra["shortened_from"] = item.url
+                item.url = resolved
+        return items
 
     def _known_canonical_urls(self, urls: list[str]) -> set[str]:
         if not urls:
