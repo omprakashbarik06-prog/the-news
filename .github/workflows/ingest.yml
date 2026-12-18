@@ -27,6 +27,11 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+          # The window the edition covers. Cluster and export MUST use the same value:
+      # measured on a real run, clustering over 6h while exporting over 48h left
+      # 407 of 727 articles with no story_id, which reaches the editorial stage
+      # looking like a single-source item. One variable, used by both steps.
+
     env:
       EXPORT_WINDOW: 48h
 
