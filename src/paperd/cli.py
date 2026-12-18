@@ -1,0 +1,893 @@
+"""Command line interface: ``paperd <command>``.
+
+    paperd init                      create the database and register sources
+    paperd ingest --since 24h        fetch, extract, dedupe, classify, store
+    paperd sources list              show configured sources and their state
+    paperd sources verify            check every feed URL answers with items
+    paperd opml import feeds.opml    bulk-add Feedly / Inoreader / Ground News exports
+    paperd stats                     what is in the database, by section and day
+    paperd export --out e.jsonl      hand the day's stories to the editorial stage
+    paperd runs                      recent ingest runs and their outcome
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import datetime as dt
+import json
+import logging
+import re
+import sys
+from pathlib import Path
+
+from sqlalchemy import func, select
+
+from paperd.ingest.adapters import get_adapter
+from paperd.config import (
+    append_source_block,
+    feed_candidates,
+    load_source_specs,
+    source_specs_from_db,
+    upsert_sources,
+)
+from paperd.store.models import Article, FeedState, IngestRun, RejectedItem, Source
+from paperd.store.db import init_db, session_scope
+from paperd.export import PersonalEditionRequired, assert_exportable, collect_records, export_jsonl
+from paperd.ingest.fetch import Fetcher, FetchError
+from paperd.ingest.bodies import BodyFetcher
+from paperd.config import load_fallbacks
+from paperd.ingest.diagnose import (
+    CAUSE_HINTS,
+    Diagnosis,
+    DoctorReport,
+    classify,
+    coverage,
+)
+from paperd.ingest.pipeline import IngestPipeline
+from paperd.settings import settings
+from paperd.enrich.classify import default_taxonomy
+
+SINCE_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?$", re.IGNORECASE)
+
+
+def parse_since(value: str | None) -> dt.datetime | None:
+    """``24h``, ``90m``, ``7d``, ``2d12h`` or an ISO timestamp -> aware datetime."""
+    if not value:
+        return None
+    text = value.strip()
+    match = SINCE_RE.match(text)
+    if match and any(match.groups()):
+        days, hours, minutes = (int(g or 0) for g in match.groups())
+        return dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days, hours=hours, minutes=minutes)
+    try:
+        parsed = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise SystemExit(f"cannot parse --since {value!r} (use 24h, 7d, 2d12h or ISO date)") from exc
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)
+
+
+def _setup_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+# -- commands ---------------------------------------------------------------
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    engine = init_db(drop=args.reset)
+    specs = load_source_specs(include_disabled=True)
+    with session_scope() as session:
+        rows = upsert_sources(session, specs)
+    enabled = sum(1 for s in specs if s.enabled)
+    print(f"database : {engine.url}")
+    print(f"sources  : {len(rows)} registered, {enabled} enabled")
+    if args.reset:
+        print("reset    : all tables dropped and recreated")
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    if args.action == "list":
+        with session_scope() as session:
+            upsert_sources(session, load_source_specs(include_disabled=True))
+        specs = load_source_specs(include_disabled=True, keys=args.source)
+        with session_scope() as session:
+            states = {s.source_id: s for s in session.scalars(select(FeedState)).all()}
+            rows = {r.key: r for r in session.scalars(select(Source)).all()}
+        if args.json:
+            print(json.dumps([_source_dict(s, rows.get(s.key), states) for s in specs], indent=2))
+            return 0
+        print(f"{'key':34} {'kind':12} {'enabled':7} {'weight':6} {'last':17} {'new':>6}  name")
+        for spec in specs:
+            row = rows.get(spec.key)
+            state = states.get(row.id) if row else None
+            last = state.last_run_at.strftime("%Y-%m-%d %H:%M") if state and state.last_run_at else "-"
+            total = state.articles_new_total if state else 0
+            flag = "yes" if spec.enabled else "NO"
+            print(
+                f"{spec.key:34.34} {spec.kind:12} {flag:7} {spec.weight:<6.1f} {last:17} {total:>6}  {spec.name[:44]}"
+            )
+        print(f"\n{len(specs)} sources ({sum(1 for s in specs if s.enabled)} enabled)")
+        return 0
+
+    if args.action == "verify":
+        specs = load_source_specs(include_disabled=bool(args.all), keys=args.source)
+        return asyncio.run(_verify(specs, limit=args.limit))
+
+    raise SystemExit(f"unknown sources action: {args.action}")
+
+
+def _source_dict(spec, row, states) -> dict:
+    state = states.get(row.id) if row else None
+    return {
+        "key": spec.key,
+        "name": spec.name,
+        "kind": spec.kind,
+        "url": spec.url,
+        "section": spec.section,
+        "language": spec.language,
+        "enabled": spec.enabled,
+        "weight": spec.weight,
+        "notes": spec.notes,
+        "last_run_at": state.last_run_at.isoformat() if state and state.last_run_at else None,
+        "last_status": state.last_status if state else None,
+        "last_error": state.last_error if state else None,
+        "articles_new_total": state.articles_new_total if state else 0,
+    }
+
+
+def _config_problem(spec) -> str | None:
+    """Reasons we would not even attempt a source."""
+    from paperd.ingest.adapters import ADAPTERS
+
+    if spec.kind not in ADAPTERS:
+        return f"unknown kind {spec.kind!r}"
+    if spec.kind == "imap":
+        if not (settings.imap_host and settings.imap_user and settings.imap_password):
+            return "IMAP credentials missing (PAPERD_IMAP_*)"
+        return None
+    if spec.kind == "authed_web":
+        from paperd.ingest.adapters.authed_web import resolve_cookie
+
+        if spec.rights != "personal_only":
+            return "authed_web requires rights: personal_only"
+        if not resolve_cookie(spec):
+            return "no cookie configured (options.cookie_env / cookie_file)"
+        return None
+    if spec.kind == "google_news":
+        # Google News sources build their feed URL from a query or a topic, so a
+        # missing `url` is normal and not a configuration error.
+        if not spec.url and not (spec.options.get("query") or spec.options.get("topic")):
+            return "google_news needs a url, query or topic"
+        return None
+    if spec.kind == "gdelt":
+        return None  # the DOC 2.0 URL is built from options
+    if not spec.url:
+        return "no url configured"
+    return None
+
+
+async def _doctor(specs, limit: int, fallbacks: dict[str, str] | None = None) -> DoctorReport:
+    """Probe every source once and say why it did or did not answer."""
+    from urllib.parse import urlsplit
+
+    from paperd.ingest.adapters import get_adapter
+
+    fallbacks = fallbacks or {}
+    report = DoctorReport()
+    async with Fetcher() as fetcher:
+        for spec in specs:
+            host = urlsplit(spec.url).netloc if spec.url else "-"
+            if spec.deferred:
+                report.diagnoses.append(
+                    Diagnosis(spec.key, host, "deferred", "no feed URL yet - parked")
+                )
+                continue
+            declared = fallbacks.get(spec.key)
+            if not spec.enabled and declared and not spec.url:
+                report.diagnoses.append(
+                    Diagnosis(spec.key, host, "covered", f"content arrives via {declared}")
+                )
+                continue
+            problem = _config_problem(spec)
+            if problem:
+                report.diagnoses.append(Diagnosis(spec.key, host, "config", problem))
+                continue
+            try:
+                adapter = get_adapter(spec.kind)
+                result = await adapter.items(spec, fetcher, limit=limit)
+                if result.items:
+                    report.diagnoses.append(
+                        Diagnosis(spec.key, host, "ok", f"{len(result.items)} items", len(result.items))
+                    )
+                else:
+                    report.diagnoses.append(
+                        Diagnosis(spec.key, host, "ok", "feed answered but empty", 0)
+                    )
+            except Exception as exc:  # noqa: BLE001 - diagnosis must survive anything
+                cause, detail = classify(exc)
+                report.diagnoses.append(Diagnosis(spec.key, host, cause, detail))
+    return report
+
+
+#: Feed infrastructure is not a publisher site: Google News indexes the site, not
+#: the feed host. Mapped where the publisher domain is unambiguous, skipped where
+#: it is not (a feedburner URL hides the real domain).
+FEED_HOST_MAP = {
+    "feeds.bbci.co.uk": "bbc.com",
+    "feeds.content.dowjones.io": "wsj.com",
+}
+FEED_HOST_PREFIXES = ("feeds.", "api.", "media.", "rss.", "newsletter.")
+#: Hosts that are pure infrastructure - no publisher site behind them at all.
+SKIP_HOSTS = {"feeds.feedburner.com", "media.rss.com", "api.substack.com", "feeds.feedburner.com"}
+
+
+def _publisher_domain(host: str) -> str | None:
+    if host in FEED_HOST_MAP:
+        return FEED_HOST_MAP[host]
+    if host in SKIP_HOSTS:
+        return None
+    for prefix in FEED_HOST_PREFIXES:
+        if host.startswith(prefix):
+            # newsletter.thesignal.co is the beehiiv host for thesignal.co, which
+            # Google News does index; feeds.feedburner.com hides the real domain.
+            rest = host[len(prefix):]
+            return rest if "." in rest else None
+    return host
+
+
+def _suggest_fallbacks(report: DoctorReport, fallbacks: dict[str, str]):
+    """For every unreachable host, propose a Google News site query that covers it.
+
+    One query per host, not per source: nine Mint feeds on livemint.com need one
+    `site:livemint.com` source, not nine.
+    """
+    from urllib.parse import urlsplit
+
+    proposals: dict[str, list[str]] = {}
+    for item in report.diagnoses:
+        if item.cause != "unreachable" or fallbacks.get(item.key):
+            continue
+        domain = _publisher_domain(item.host)
+        if not domain:
+            continue
+        proposals.setdefault(domain, []).append(item.key)
+
+    existing = {s.key for s in load_source_specs(include_disabled=True)}
+    out = []
+    for host, keys in sorted(proposals.items()):
+        slug = re.sub(r"[^a-z0-9]+", "-", host.lower().lstrip("www.")).strip("-")
+        key = f"gnews-site-{slug}"[:60]
+        if key in existing:
+            continue
+        out.append({"host": host, "key": key, "covers": keys})
+    return out
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Why each source is not working, grouped by cause."""
+    specs = load_source_specs(include_disabled=args.all)
+    fallbacks = load_fallbacks()
+    report = asyncio.run(_doctor(specs, limit=args.limit, fallbacks=fallbacks))
+
+    if args.suggest_fallbacks or args.write_fallbacks:
+        proposals = _suggest_fallbacks(report, fallbacks)
+        if not proposals:
+            print("nothing to suggest: every unreachable source already has a fallback")
+            return 0
+        print(f"{len(proposals)} Google News site queries would cover "
+              f"{sum(len(p['covers']) for p in proposals)} unreachable sources:\n")
+        for item in proposals:
+            print(f"  {item['key']:44} site:{item['host']}"
+                  f"  ({len(item['covers'])} source(s))")
+        if not args.write_fallbacks:
+            print("\nre-run with --write-fallbacks to add them to config/sources.yaml")
+            return 0
+
+        config_path = settings.sources_file
+        text = config_path.read_text(encoding="utf-8")
+        blocks, mapping = [], []
+        for item in proposals:
+            blocks.append(
+                f"\n  - key: {item['key']}\n"
+                f"    name: Google News - {item['host']} (site query)\n"
+                f"    kind: google_news\n"
+                f"    publisher: {item['host']}\n"
+                f"    section: national\n"
+                f"    weight: 0.7\n"
+                f"    rights: headline_link\n"
+                f"    lane: aggregator\n"
+                f"    enabled: true\n"
+                f'    options: {{query: "site:{item["host"]}", resolve_urls: 0}}\n'
+                f'    notes: "generated by `paperd doctor --write-fallbacks`: the direct host'
+                f' is unreachable from this network"\n'
+            )
+            for key in item["covers"]:
+                mapping.append(f"  {key}: {item['key']}")
+        marker = "  # --------------------------------------------------- disabled / needs setup"
+        text = text.replace(marker, "".join(blocks) + "\n" + marker, 1)
+        text = text.replace("fallbacks:\n", "fallbacks:\n" + "\n".join(mapping) + "\n", 1)
+        config_path.write_text(text, encoding="utf-8")
+        print(f"\nwrote {len(proposals)} sources and {len(mapping)} fallback mappings")
+        print("now: paperd init && paperd doctor")
+        return 0
+    cov = coverage(report, fallbacks)
+
+    if args.json:
+        print(json.dumps(
+            {
+                "counts": report.counts,
+                "healthy": report.healthy,
+                "coverage": {
+                    "total": cov.total,
+                    "direct_ok": cov.direct_ok,
+                    "via_fallback": cov.covered_by_fallback,
+                    "uncovered": cov.uncovered,
+                    "broken": cov.broken,
+                    "percent": cov.percent,
+                },
+                "sources": [
+                    {"key": d.key, "host": d.host, "cause": d.cause, "detail": d.detail,
+                     "items": d.items}
+                    for d in report.diagnoses
+                ],
+            },
+            indent=2,
+        ))
+        return 0
+
+    fallbacks = load_fallbacks()
+    cov = coverage(report, fallbacks)
+    counts = report.counts
+    print(f"{len(report.diagnoses)} sources checked\n")
+    print(f"{'cause':12} {'count':>6}  meaning")
+    for cause, count in counts.items():
+        print(f"{cause:12} {count:>6}  {CAUSE_HINTS.get(cause, '')[:96]}")
+
+    for cause in counts:
+        if cause == "ok":
+            continue
+        entries = report.by_cause(cause)
+        print(f"\n--- {cause} ({len(entries)})")
+        for d in entries:
+            print(f"   {d.key:32} {d.host:32} {d.detail[:50]}")
+
+    print(f"\ncoverage: {cov.has_path}/{cov.total} sources have a working path "
+          f"({cov.percent}%)")
+    print(f"  direct              {cov.direct_ok}")
+    print(f"  via fallback        {cov.covered_by_fallback}")
+    print(f"  unreachable, no fallback {len(cov.uncovered)}")
+    print(f"  failing for a fixable reason {len(cov.broken)}")
+    if cov.uncovered:
+        print("\n  add a `fallbacks:` entry in config/sources.yaml for:")
+        for key in cov.uncovered[:20]:
+            print(f"    {key}")
+    if cov.broken:
+        print("\n  fix these (our bug or a moved feed):")
+        for key in cov.broken[:20]:
+            print(f"    {key}")
+    if not cov.broken and cov.uncovered:
+        print("\nNothing failed for a fixable reason. %d sources are unreachable from this"
+              % len(cov.uncovered))
+        print("machine and have no fallback; they answer on a host with open outbound HTTPS.")
+        return 0
+    if cov.complete:
+        print("\nEvery source has a working path. The unreachable ones are a network")
+        print("policy on this machine, not a defect: on a host with open outbound HTTPS")
+        print("they answer directly as well.")
+        return 0
+    print("\nSome sources have no working path - see the lists above.")
+    return 1
+
+
+async def _verify(specs, limit: int) -> int:
+    """Fetch each source once and report whether it answers with items."""
+    failures = 0
+    async with Fetcher() as fetcher:
+        print(f"{'key':34} {'http':>4} {'items':>5}  status")
+        for spec in specs:
+            if not spec.enabled and spec.url is None:
+                print(f"{spec.key:34.34} {'-':>4} {'-':>5}  no url configured")
+                continue
+            try:
+                adapter = get_adapter(spec.kind)
+                result = await adapter.items(spec, fetcher, limit=limit)
+                status = "ok" if result.items else "EMPTY"
+                if not result.items:
+                    failures += 1
+                print(f"{spec.key:34.34} {result.http_status or '-':>4} {len(result.items):>5}  {status}")
+            except FetchError as exc:
+                failures += 1
+                cause, _ = classify(exc)
+                print(f"{spec.key:34.34} {exc.status or '-':>4} {'-':>5}  FAILED [{cause}] {exc}")
+            except Exception as exc:  # noqa: BLE001
+                failures += 1
+                print(f"{spec.key:34.34} {'-':>4} {'-':>5}  FAILED {type(exc).__name__}: {exc}")
+    print(f"\n{len(specs) - failures}/{len(specs)} sources OK")
+    return 0 if failures == 0 else 1
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    since = parse_since(args.since)
+    specs = load_source_specs(keys=args.source, include_disabled=False)
+    if not specs:
+        print("no enabled sources matched", file=sys.stderr)
+        return 2
+
+    init_db()
+    with session_scope() as session:
+        upsert_sources(session, load_source_specs(include_disabled=True))
+
+    report = asyncio.run(_run_ingest(specs, since=since, limit=args.limit, args=args))
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "run_id": report.run_id,
+                    "status": report.status,
+                    "sources": report.sources_total,
+                    "failed": report.sources_failed,
+                    "items_seen": report.items_seen,
+                    "articles_new": report.articles_new,
+                    "duplicates": report.duplicates_skipped,
+                    "bodies_fetched": report.bodies_fetched,
+                    "per_source": [
+                        {
+                            "key": r.source_key,
+                            "status": r.status,
+                            "seen": r.items_seen,
+                            "new": r.articles_new,
+                            "dups": r.duplicates,
+                            "errors": r.errors,
+                        }
+                        for r in report.per_source
+                    ],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"\nrun {report.run_id or '-'}: {report.status}")
+        print(f"  {report.summary()}")
+        for result in report.per_source:
+            if result.errors:
+                print(f"  ! {result.source_key}: {result.errors[0][:160]}")
+    return 0 if report.status in ("ok", "partial") else 1
+
+
+async def _run_ingest(specs, *, since, limit, args):
+    with session_scope() as session:
+        pipeline = IngestPipeline(
+            session,
+            fetch_bodies=not args.no_body,
+            dry_run=args.dry_run,
+        )
+        return await pipeline.run(specs, since=since, limit_per_source=limit)
+
+
+def cmd_bodies(args: argparse.Namespace) -> int:
+    """Stage 1b: fetch article pages for stories the cheap pass deferred."""
+    since = parse_since(args.since)
+
+    async def _run():
+        with session_scope() as session:
+            worker = BodyFetcher(
+                session, dry_run=args.dry_run, batch_size=settings.body_batch_size
+            )
+            return await worker.run(
+                since=since,
+                limit=args.limit,
+                sections=args.sections,
+                source_keys=args.source,
+            )
+
+    report = asyncio.run(_run())
+    print(f"bodies: {report.summary()}")
+    for error in report.errors[:5]:
+        print(f"  ! {error[:160]}")
+    return 0
+
+
+def cmd_rejected(args: argparse.Namespace) -> int:
+    """Why candidates did not become articles, by reason."""
+    with session_scope() as session:
+        rows = session.execute(
+            select(RejectedItem.reason, func.count().label("n"))
+            .group_by(RejectedItem.reason)
+            .order_by(func.count().desc())
+        ).all()
+        total = sum(n for _, n in rows)
+        print(f"{'reason':20} {'count':>7}")
+        for reason, count in rows:
+            print(f"{str(reason):20} {count:>7}")
+        print(f"{'TOTAL':20} {total:>7}")
+        if args.show:
+            print()
+            recent = session.scalars(
+                select(RejectedItem).order_by(RejectedItem.id.desc()).limit(args.show)
+            ).all()
+            for row in recent:
+                print(f"  {row.reason:18} {(row.url or '')[:70]}")
+                if row.detail:
+                    print(f"    {row.detail[:100]}")
+    return 0
+
+
+async def _probe_feed(candidates: list[str], limit: int = 2):
+    """Return (url, item_count) for the first candidate that parses as a feed."""
+    from paperd.ingest.adapters.rss import parse_feed
+    from paperd.contracts import SourceSpec
+
+    async with Fetcher() as fetcher:
+        for url in candidates:
+            try:
+                response = await fetcher.get(url, max_bytes=2_000_000, check_robots=False)
+            except FetchError as exc:
+                print(f"  {url}  ->  {exc}")
+                continue
+            probe = SourceSpec(key="probe", name="probe", kind="rss", url=url)
+            items = parse_feed(response.text, probe)
+            print(f"  {url}  ->  {response.status}, {len(items)} items")
+            if items:
+                return url, len(items)
+    return None, 0
+
+
+def cmd_sources_add(args: argparse.Namespace) -> int:
+    """Register one source, verifying its feed before it is enabled."""
+    candidates = feed_candidates(args.homepage) if args.homepage else [args.url]
+    print(f"probing {len(candidates)} candidate feed URL(s):")
+    found, count = asyncio.run(_probe_feed(candidates))
+
+    if not found:
+        print("\nNo candidate answered with items. Nothing written.")
+        print("Pass the feed URL directly with --url once you know it, or check the homepage.")
+        return 1
+
+    key = args.key or re.sub(r"[^a-z0-9]+", "-", args.name.lower()).strip("-")
+    entry = {
+        "key": key,
+        "name": args.name,
+        "kind": args.kind,
+        "url": found,
+        "publisher": args.name,
+        "section": args.section,
+        "rights": args.rights,
+        "lane": args.lane,
+        "enabled": True,
+        "notes": f"feed verified by `sources add` ({count} items)",
+    }
+    target = settings.config_dir / "newsletters.yaml"
+    if not args.write:
+        print(f"\nverified: {found} ({count} items). Re-run with --write to add it to {target.name}.")
+        return 0
+
+    append_source_block(target, entry, comment=args.name)
+    init_db()
+    with session_scope() as session:
+        upsert_sources(session, load_source_specs(include_disabled=True))
+    print(f"\nadded {key} -> {target} and registered it. Now: paperd ingest --source {key}")
+    return 0
+
+
+def _existing_urls() -> set[str]:
+    """URLs already configured, so an OPML import cannot create duplicates."""
+    return {s.url.rstrip("/") for s in load_source_specs(include_disabled=True) if s.url}
+
+
+def cmd_opml(args: argparse.Namespace) -> int:
+    from paperd.ingest.adapters.opml import parse_opml
+
+    path = Path(args.file)
+    if not path.exists():
+        print(f"no such file: {path}", file=sys.stderr)
+        return 2
+    specs = parse_opml(path, aggregator=args.aggregator)
+    if not specs:
+        print("no <outline xmlUrl=...> entries found", file=sys.stderr)
+        return 1
+
+    known = _existing_urls()
+    fresh = [s for s in specs if (s.url or "").rstrip("/") not in known]
+    skipped = len(specs) - len(fresh)
+    print(f"{len(specs)} feeds in {path.name} | {len(fresh)} new | {skipped} already configured")
+
+    if args.emit_yaml:
+        import yaml
+
+        print(
+            yaml.safe_dump(
+                {"sources": [{"key": s.key, "name": s.name, "kind": s.kind, "url": s.url,
+                              "language": s.language, "notes": s.notes} for s in specs]},
+                sort_keys=False,
+                allow_unicode=True,
+            )
+        )
+        return 0
+
+    if not fresh:
+        print("nothing new to import")
+        return 0
+
+    if not args.write:
+        print("\nwould add (re-run with --write to import):")
+        for spec in fresh[:25]:
+            print(f"  {spec.key:38.38} {spec.url}")
+        if len(fresh) > 25:
+            print(f"  ... and {len(fresh) - 25} more")
+        return 0
+
+    # OPML feeds land in config/sources.yaml, not only in the database: ingest
+    # reads its source list from config, so a DB-only import would never be
+    # fetched. This was a real bug until now.
+    config_path = settings.sources_file
+    for spec in fresh:
+        append_source_block(
+            config_path,
+            {
+                "key": spec.key,
+                "name": spec.name,
+                "kind": spec.kind,
+                "url": spec.url,
+                "section": None,          # no prior: let the desk classifier decide
+                "rights": "excerpt",
+                "lane": "aggregator",
+                "enabled": True,
+                "notes": f"imported from {path.name}"
+                + (f" ({args.aggregator})" if args.aggregator else ""),
+            },
+            comment=spec.name,
+        )
+
+    init_db()
+    with session_scope() as session:
+        upsert_sources(session, load_source_specs(include_disabled=True))
+    print(f"\nimported {len(fresh)} feeds into {config_path.name} and registered them")
+    for spec in fresh[:10]:
+        print(f"  {spec.key:38.38} {spec.url}")
+    if len(fresh) > 10:
+        print(f"  ... and {len(fresh) - 10} more")
+    print("\nNow verify them: paperd sources verify --all")
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    with session_scope() as session:
+        total = session.scalar(select(func.count()).select_from(Article)) or 0
+        duplicates = session.scalar(
+            select(func.count()).select_from(Article).where(Article.duplicate_of_id.is_not(None))
+        ) or 0
+        with_body = session.scalar(
+            select(func.count()).select_from(Article).where(Article.word_count >= 120)
+        ) or 0
+        avg_words = session.scalar(select(func.avg(Article.word_count))) or 0
+        by_section = session.execute(
+            select(Article.section, func.count().label("n"))
+            .group_by(Article.section)
+            .order_by(func.count().desc())
+        ).all()
+        by_source = session.execute(
+            select(Source.key, func.count().label("n"))
+            .join(Article, Article.source_id == Source.id)
+            .group_by(Source.key)
+            .order_by(func.count().desc())
+            .limit(15)
+        ).all()
+        by_day = session.execute(
+            select(func.date(Article.published_at).label("d"), func.count().label("n"))
+            .group_by("d")
+            .order_by(func.date(Article.published_at).desc())
+            .limit(7)
+        ).all()
+
+    print(f"articles            : {total}")
+    print(f"near-duplicates     : {duplicates}")
+    print(f"with body (>=120 w) : {with_body}")
+    print(f"average words       : {avg_words:.0f}")
+    print("\nby section:")
+    for section, count in by_section:
+        print(f"  {str(section):20} {count}")
+    print("\nby source (top 15):")
+    for key, count in by_source:
+        print(f"  {str(key):34.34} {count}")
+    with session_scope() as session:
+        rejects = session.execute(
+            select(RejectedItem.reason, func.count().label("n"))
+            .group_by(RejectedItem.reason)
+            .order_by(func.count().desc())
+        ).all()
+    if rejects:
+        print("\ndropped candidates, by reason:")
+        for reason, count in rejects:
+            print(f"  {str(reason):20} {count}")
+
+    print("\nby published date:")
+    for day, count in by_day:
+        print(f"  {str(day):20} {count}")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    since = parse_since(args.since)
+    personal = bool(args.personal_edition or settings.personal_edition)
+    with session_scope() as session:
+        records = collect_records(
+            session,
+            since=since,
+            sections=args.sections,
+            limit=args.limit,
+            include_duplicates=args.include_duplicates,
+            min_words=args.min_words,
+        )
+        try:
+            personal_count = assert_exportable(records, personal_edition=personal)
+        except PersonalEditionRequired as exc:
+            print(f"refusing to export: {exc}", file=sys.stderr)
+            return 3
+        if personal_count:
+            print(f"personal edition: {personal_count} personal-only article(s) included")
+        written = export_jsonl(records, args.out)
+    print(f"exported {written} records -> {args.out}")
+    return 0
+
+
+def cmd_runs(args: argparse.Namespace) -> int:
+    with session_scope() as session:
+        rows = session.scalars(select(IngestRun).order_by(IngestRun.id.desc()).limit(args.limit)).all()
+    print(f"{'id':>4} {'started':17} {'status':8} {'seen':>6} {'new':>6} {'dups':>6} {'fail':>4}")
+    for row in rows:
+        started = row.started_at.strftime("%Y-%m-%d %H:%M") if row.started_at else "-"
+        print(
+            f"{row.id:>4} {started:17} {row.status:8} {row.items_seen:>6} "
+            f"{row.articles_new:>6} {row.duplicates_skipped:>6} {row.sources_failed:>4}"
+        )
+    return 0
+
+
+def cmd_desks(args: argparse.Namespace) -> int:
+    taxonomy = default_taxonomy()
+    if args.classify:
+        result = taxonomy.classify(title=" ".join(args.classify), summary="", body="")
+        print(json.dumps(
+            {"section": result.section, "label": taxonomy.label_for(result.section),
+             "confidence": result.confidence, "topics": result.topics},
+            indent=2,
+        ))
+        return 0
+    for key, spec in taxonomy.sections.items():
+        keywords = spec.get("keywords") or []
+        print(f"{key:14} {str(spec.get('label', key)):14} {len(keywords):>3} keywords")
+    return 0
+
+
+# -- parser -----------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="paperd",
+        description="paperd - automated daily newspaper. Stages 1-2 (ingest, normalise)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    parser.add_argument("--version", action="version", version="paperd 0.2.0")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init", help="create the database and register configured sources")
+    init.add_argument("--reset", action="store_true", help="drop and recreate all tables")
+    init.set_defaults(func=cmd_init)
+
+    sources = sub.add_parser("sources", help="list or verify sources")
+    sources.add_argument("action", choices=["list", "verify"])
+    sources.add_argument("--source", action="append", help="limit to these source keys")
+    sources.add_argument("--all", action="store_true", help="include disabled sources")
+    sources.add_argument("--limit", type=int, default=None, help="max items per source when verifying")
+    sources.add_argument("--json", action="store_true")
+    sources.set_defaults(func=cmd_sources)
+
+    ingest = sub.add_parser("ingest", help="run the ingest pipeline")
+    ingest.add_argument("--source", action="append", help="limit to these source keys (repeatable)")
+    ingest.add_argument("--since", default=None, help="only items newer than this (24h, 7d, ISO date)")
+    ingest.add_argument("--limit", type=int, default=None, help="max items per source")
+    ingest.add_argument(
+        "--no-body",
+        action="store_true",
+        help="cheap pass only: skip article pages, mark stories deferred (then run `paperd bodies`)",
+    )
+    ingest.add_argument("--dry-run", action="store_true", help="fetch and extract, write nothing")
+    ingest.add_argument("--json", action="store_true", help="machine-readable report")
+    ingest.set_defaults(func=cmd_ingest)
+
+    add = sub.add_parser("sources-add", help="register one source, verifying its feed first")
+    add.add_argument("--name", required=True)
+    add.add_argument("--homepage", default=None, help="publication homepage; /feed is derived")
+    add.add_argument("--url", default=None, help="feed URL, if you already know it")
+    add.add_argument("--key", default=None)
+    add.add_argument("--kind", default="substack", choices=["rss", "substack"])
+    add.add_argument("--section", default="national")
+    add.add_argument("--rights", default="excerpt",
+                     choices=["full_text", "excerpt", "headline_link", "personal_only"])
+    add.add_argument("--lane", default="verbatim_newsletter",
+                     choices=["verbatim_newsletter", "aggregator"])
+    add.add_argument("--write", action="store_true", help="actually write it to config/newsletters.yaml")
+    add.set_defaults(func=cmd_sources_add)
+
+    opml = sub.add_parser("opml", help="import an OPML export (Feedly, Inoreader, Ground News)")
+    opml.add_argument("action", choices=["import"])
+    opml.add_argument("file")
+    opml.add_argument("--aggregator", default=None, help="label stored on the imported sources")
+    opml.add_argument("--emit-yaml", action="store_true", help="print YAML to paste into config/sources.yaml")
+    opml.add_argument(
+        "--write",
+        action="store_true",
+        help="append the feeds to config/sources.yaml and register them (without it, dry run)",
+    )
+    opml.set_defaults(func=cmd_opml)
+
+    stats = sub.add_parser("stats", help="database contents by section, source and day")
+    stats.set_defaults(func=cmd_stats)
+
+    export = sub.add_parser("export", help="export stories as JSONL for the editorial stage")
+    export.add_argument("--out", default="data/edition.jsonl")
+    export.add_argument("--since", default="48h")
+    export.add_argument("--sections", nargs="*", default=None)
+    export.add_argument("--limit", type=int, default=None)
+    export.add_argument("--min-words", type=int, default=0)
+    export.add_argument("--include-duplicates", action="store_true")
+    export.add_argument(
+        "--personal-edition",
+        action="store_true",
+        help="allow personal_only sources into the export (never distribute that file)",
+    )
+    export.set_defaults(func=cmd_export)
+
+    runs = sub.add_parser("runs", help="recent ingest runs")
+    runs.add_argument("--limit", type=int, default=10)
+    runs.set_defaults(func=cmd_runs)
+
+    desks = sub.add_parser("desks", help="show desks, or classify a headline")
+    desks.add_argument("--classify", nargs="*", default=None, help="headline words to classify")
+    desks.set_defaults(func=cmd_desks)
+
+    bodies = sub.add_parser("bodies", help="stage 1b: fetch article pages for deferred stories")
+    bodies.add_argument("--since", default="24h")
+    bodies.add_argument("--limit", type=int, default=None)
+    bodies.add_argument("--sections", nargs="*", default=None)
+    bodies.add_argument("--source", action="append", help="limit to these source keys")
+    bodies.add_argument("--dry-run", action="store_true")
+    bodies.set_defaults(func=cmd_bodies)
+
+    doctor = sub.add_parser("doctor", help="why each source is or is not answering, by cause")
+    doctor.add_argument("--all", action="store_true", help="include disabled sources")
+    doctor.add_argument("--limit", type=int, default=1, help="items to request per source")
+    doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--suggest-fallbacks", action="store_true",
+                        help="propose a Google News site query for every unreachable host")
+    doctor.add_argument("--write-fallbacks", action="store_true",
+                        help="write those proposals into config/sources.yaml")
+    doctor.set_defaults(func=cmd_doctor)
+
+    rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
+    rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")
+    rejected.set_defaults(func=cmd_rejected)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    _setup_logging(args.verbose)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -1,2 +1,530 @@
-# the-news
-Aggregate the news from different sources and convert into a real NEWSPAPER .PDF
+# The News
+
+[![CI](https://github.com/omprakashbarik06-prog/the-news/actions/workflows/ci.yml/badge.svg)](https://github.com/omprakashbarik06-prog/the-news/actions/workflows/ci.yml)
+[![Ingest](https://github.com/omprakashbarik06-prog/the-news/actions/workflows/ingest.yml/badge.svg)](https://github.com/omprakashbarik06-prog/the-news/actions/workflows/ingest.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+An end-to-end automated newspaper. Four stages:
+
+| # | Stage | State |
+|---|-------|-------|
+| 1 | **Ingest** - pull stories from RSS, Google News, Bing News, GDELT and newsletters, obeying robots.txt, with a cheap pass and a separate body pass | **working** |
+| 2 | **Normalise** - extraction ladder (JSON-LD to feed), boilerplate out, canonical URL, dedupe, desk | **working** |
+| 3 | Cluster - merge the twelve copies of one wire story into one story with twelve members | next |
+| 4 | Enrich - entities, novelty against the last seven editions | next |
+| 5 | Editorial - score, allocate to pages and slots | planned |
+| 6 | Copy desk - trim each story to its column-inch budget | planned |
+| 7-8 | Compose and measure - fill every column to 92-98 percent | planned |
+| 9-10 | Render and gate - PDF, then veto if it is broken | planned |
+
+Stage 1 is what exists here. It writes one SQLite file (or Postgres, one env var
+away) plus a JSONL hand-off, and every later stage reads only those.
+
+---
+
+## Quickstart
+
+```bash
+git clone https://github.com/omprakashbarik06-prog/the-news.git
+cd the-news
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"        # add the speed extra: pip install -e ".[dev,speed]"
+
+paperd init                     # create data/paperd.db, register sources
+paperd sources verify           # check every feed URL answers with items
+paperd ingest --since 24h       # fetch, extract, dedupe, classify, store
+paperd stats                    # what is in the database
+paperd export --out data/edition.jsonl --since 48h --min-words 150
+```
+
+A first run over the ~68 enabled sources takes about two minutes and yields
+~200 stories, most of them with a real body (the premium feeds are dek-only by
+design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `paperd init [--reset]` | Create tables, register every source from `config/` |
+| `paperd bodies [--since 24h] [--limit N] [--sections ...]` | Stage 1b: fetch article pages for stories the cheap pass deferred |
+| `paperd rejected [--show N]` | Why candidates were dropped, by reason |
+| `paperd ingest [--source KEY ...] [--since 24h] [--limit N] [--no-body] [--dry-run] [--json]` | Run the pipeline |
+| `paperd sources list [--all] [--json]` | Configured sources, last run, article counts |
+| `paperd sources verify [--all] [--limit N]` | Fetch each source once, print HTTP status + item count |
+| `paperd sources-add --name X --homepage URL [--write]` | Register a publication: derives `/feed`, verifies it parses, only then writes it |
+| `paperd doctor [--all] [--json]` | Why each source is or is not answering, by cause, plus coverage |
+| `paperd opml import FILE [--aggregator feedly] [--emit-yaml]` | Bulk-add a Feedly / Inoreader / Ground News OPML export |
+| `paperd stats` | Counts by section, source and day |
+| `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
+| `paperd runs` | Recent ingest runs with per-source outcome |
+| `paperd desks [--classify HEADLINE]` | Show desks, or classify a headline |
+
+---
+
+## Architecture
+
+```
+config/sources.yaml ─┐
+config/newsletters.yaml ─┴─> SourceSpec ──> adapter (rss | substack | google_news | bing | gdelt)
+                                              │
+                                              ▼
+                                     Fetcher: conditional GET, per-host
+                                     pacing, bounded retries, one UA
+                                              │
+                                              ▼
+                                     RawItem: url, title, dek, feed body
+                                              │
+                            ┌─────────────────┼──────────────────┐
+                            ▼                 ▼                  ▼
+                   extract_from_feed_html  fetch page   extract_from_page
+                            └─────────────────┼──────────────────┘
+                                              ▼
+                            clean_paragraphs: furniture stripped,
+                            typography normalised, paragraphs kept
+                                              │
+                            ┌─────────────────┼──────────────────┐
+                            ▼                 ▼                  ▼
+                   canonical URL        SimHash +          taxonomy:
+                   (unique index)       headline Jaccard   section + topics
+                            └─────────────────┼──────────────────┘
+                                              ▼
+                                    SQLite / Postgres
+                                              │
+                              ┌───────────────┴───────────────┐
+                              ▼                               ▼
+                    `paperd stats` / `runs`        `paperd export` -> JSONL
+                                                             (stage 2 input)
+```
+
+| Module | Responsibility |
+|---|---|
+| `src/paperd/ingest/adapters/` | One class per source kind. Discovery only - no DB, no extraction, no desk decisions. |
+| `src/paperd/ingest/robots.py` | robots.txt per domain, cached daily; `Disallow` is a hard skip, `Crawl-delay` sets the spacing. |
+| `src/paperd/ingest/bodies.py` | Stage 1b: the expensive body pass, its own command, rights-aware. |
+| `src/paperd/ingest/media.py` | Downloads, measures and localises every image; the placement gate lives here. |
+| `src/paperd/ingest/adapters/imap_newsletter.py` | Lane A: newsletters from your own mailbox. |
+| `src/paperd/ingest/adapters/authed_web.py` | Lane A fallback: a gated page read with your own cookie, double-gated to personal use. |
+| `src/paperd/normalize/boilerplate.py` | The furniture rules, as pure text in / clean paragraphs out. |
+| `src/paperd/cluster/simhash.py` | Near-duplicate fingerprints (stage 3 seed). |
+| `src/paperd/enrich/classify.py` | Desk classifier - the part of stage 4 ingest needs. |
+| `src/paperd/store/` | Schema, sessions, disposable caches. |
+| `src/paperd/ingest/fetch.py` | `Fetcher`: ETag/If-Modified-Since, retries, `Retry-After`, robots check, per-host connection cap, injectable transport for tests. |
+| `src/paperd/normalize/extract.py` | The extraction ladder: JSON-LD `articleBody` -> trafilatura -> readability -> DOM walk -> feed. |
+| `src/paperd/normalize/canonical.py` | `canonicalize_url` (the unique key) and `content_hash`. |
+| `src/paperd/enrich/classify.py` | Keyword scorer that assigns the desk a story belongs on. |
+| `src/paperd/ingest/pipeline.py` | Orchestration: source -> items -> dedupe -> normalise -> desk -> store, commit per source. |
+| `src/paperd/store/models.py` | Schema: `sources`, `articles`, `feed_state`, `ingest_runs`, `duplicate_candidates`, `rejected_items`. |
+| `src/paperd/export.py` | The contract with stage 2. |
+
+---
+
+## Design decisions
+
+**SQLite by default, Postgres by env var.** Ingest is a single-writer workload;
+one file with WAL is enough and needs no operations. Nothing in the application
+layer is SQLite-specific, so `PAPERD_DATABASE_URL=postgresql+psycopg://...`
+moves it to Postgres without a code change. SQLite stores naive UTC - the code
+normalises on read.
+
+**Conditional GET everywhere.** Every source keeps its `ETag` /
+`Last-Modified` in `feed_state`. A 15-minute cron re-downloads almost nothing:
+unchanged feeds answer `304` and are recorded as `not_modified`.
+
+**Sources sequential, bodies concurrent.** A 40-feed run from one IP should not
+look like a burst, so feeds are fetched one at a time; article pages, spread
+over hundreds of hosts, are fetched with a bounded semaphore. Every host is
+additionally paced by `PAPERD_PER_HOST_DELAY`.
+
+**Three layers of duplicate detection.** (1) canonical URL - strips `utm_*`,
+`fbclid`, AMP/print variants, trailing slashes and `www`, so the same story from
+Google News and from the publisher is one row; (2) headline Jaccard overlap -
+catches wire copy re-headed by another outlet, including items whose body we
+never downloaded; (3) 64-bit SimHash over title + lead, Hamming distance <= 3 -
+catches the same story with a new headline and light edits.
+
+**Duplicates are recorded, not deleted.** A second outlet's version is kept with
+`duplicate_of_id` set and a row in `duplicate_candidates`. The editorial stage
+may prefer the other copy, or print "Also reported by".
+
+**Sections: lead words weigh most, form beats subject.** A keyword in the first
+~48 characters of a headline scores 5, elsewhere in the headline 3, in the dek
+1.5, in the body 1. The feed's own section adds a prior - 2.5 normally, 4 for an
+op-ed feed, and for a newsletter the home section is *authoritative* (an op-ed
+about the fiscal deficit is still an op-ed). `section_confidence` records how
+much of the decision was real evidence; prior-only placements get 0.3 and should
+be treated as unsorted.
+
+**Boilerplate is removed by rule, not by model.** Author bios, "Also read",
+newsletter boxes, paywall nags, app promos, tag lists, photo credits, share
+blocks and copyright lines are dropped by ~40 patterns plus DOM selectors, and
+the count is kept in `raw.boilerplate_removed`. A newspaper column must not end
+with a subscription pitch.
+
+**robots.txt is obeyed, not consulted.** `ingest/robots.py` fetches it once per
+domain per day and caches it. A `Disallow` is a hard skip - the URL is never
+requested and the candidate is recorded with `drop_reason="robots"`, so the gap
+is visible instead of mysterious. A `Crawl-delay` becomes that host's minimum
+spacing, which is the one thing allowed to slow the pipeline down.
+
+**Feed endpoints are exempt from robots.txt; article pages are not.** A published
+RSS/Atom/JSON feed exists to be machine-read, and a blanket `Disallow: /rss` is
+aimed at search crawlers — `news.google.com` ships exactly that while publishing
+its feeds for aggregators, and obeying it literally removes the entire Google
+News layer (576 items/day became 316 when we tried). So feed URLs skip the robots
+check while every article page still honours it. `PAPERD_ROBOTS_EXEMPT_FEEDS=0`
+restores the strictest reading.
+
+**No artificial pacing; politeness comes from limits, not sleep.** Throughput is
+bought with concurrency, not with a 0.5 s nap between requests: 12 requests in
+flight overall and never more than 3 to the same host, plus `Retry-After` and
+`Crawl-delay` when a server asks for them. This is what makes a full 24-hour body
+pass take minutes rather than an hour.
+
+**Two commands, two speeds.** `paperd ingest` is the cheap pass: every source,
+headline, dek, timestamp, canonical URL, no article pages - 85 s over 68 sources
+measured. `paperd bodies` is the expensive pass and walks only the stories marked
+`body_status="deferred"`. A publisher that blocks or slows us degrades that stage
+alone; the day's candidate list is already on disk and the body pass is
+re-runnable without touching a single feed.
+
+**Rights are recorded at ingest and enforced at render.** Every source declares
+`rights: full_text | excerpt | headline_link` (default `excerpt`), and every
+article row carries the value forward. Ingest still stores what it fetched - it
+is a local copy - but stage 6 is what decides whether 120 words or the whole
+column reaches the page. `config/suppression.txt` is the takedown list: a
+matching URL is never stored, no code change required.
+
+**Every dropped candidate has a reason.** `rejected_items` records one row per
+candidate that did not become an article - `duplicate_url`, `duplicate_near`,
+`suppressed`, `robots`, `body_unavailable`, `body_too_short`. `paperd rejected`
+prints the histogram, because a ranking you disagree with is only debuggable if
+you can see what it threw away.
+
+**Images are stored, gated, and not placed in v1.** Ingest records the URL,
+width, height, credit and caption from JSON-LD `ImageObject` or `og:` tags. The
+layout stage may place a photo only for the page-1 lead and at most two section
+leads per edition, and only when it is at least 800 px wide with a sensible
+aspect ratio and a credit - no credit means no photo, and we never invent a
+caption. That is what a real desk does: agencies require a captioned credit, and
+file photos are labelled as such.
+
+**The HTML parser is a swappable backend, bs4 by default.** `htmldom.py` is the
+only module that knows a parser exists; it exposes a tiny contract (remove junk,
+read meta tags, read text blocks) and `extract.py` writes its rules against that.
+`PAPERD_HTML_BACKEND=selectolax` switches to Lexbor, which measures 2.8x faster
+on a full article page and 6.9x on feed fragments here (5.1 ms → 1.8 ms and
+1.6 ms → 0.23 ms), with byte-identical output on every fixture. bs4 stays the
+default because it is more forgiving of the malformed markup Indian CMSs emit; a
+missing selectolax install logs a warning and falls back, so a wheel without the
+extra still runs.
+
+**Nothing is silently dropped.** A story that cannot be body-fetched is stored
+with `body_status=unavailable` and its dek; a URL that cannot be resolved is
+stored with `url_status=unresolved`. The editorial stage decides; ingest never
+throws away a candidate.
+
+**Google News links are resolved for real.** Google hands out opaque
+`news.google.com/rss/articles/CBMi...` URLs. The adapter reads the article page
+for `data-n-a-sg`/`data-n-a-ts` and posts the `Fbv4je` RPC to recover the
+publisher URL, then caches it on disk - without this, attribution and dedupe
+both break. Budget per source is set by `options.resolve_urls`.
+
+**Aggregators are not re-implemented.** Feedly and Inoreader need OAuth; Ground
+News has no public API. All three export OPML, so `paperd opml import` is the
+supported path and no third-party tokens are stored.
+
+---
+
+## Sources
+
+`config/sources.yaml` - 68 enabled feeds:
+
+* **Primary reporting** (weight 1.3-1.6): 12 The Hindu section feeds including a
+  dedicated Odisha feed, **6 The Hindu BusinessLine feeds** (home, economy,
+  markets, companies, money & banking, specials), Times of India top stories and
+  business, **6 Mint feeds** (news, markets, companies, economy, money, opinion,
+  technology), Business Standard top stories and **Today's Paper**, Indian
+  Express, Hindustan Times, NDTV, The Wire, Scroll, BBC India, The Guardian
+  India, Yahoo News.
+* **Premium international** (weight 0.9-1.0, dek-only): 6 **The Economist**
+  section feeds (Leaders, Finance & Economics, Business, Asia, International,
+  Science & Technology), 4 **Wall Street Journal** feeds (World, Markets, US
+  Business, Opinion), 6 **Financial Times** feeds (homepage, World, Markets,
+  Companies, Global Economy, Opinion).
+* **Google News** (weight 0.8-1.1): India top, Odisha, Odisha government,
+  Business, Technology, World, Sport, Explained/Analysis - query- or
+  topic-driven, with URL resolution budgets.
+* **Bing News**: Odisha, Bhubaneswar, India.
+* **GDELT DOC 2.0**: Odisha, India policy/Parliament, India economy.
+
+### Lane A: your own newsletters
+
+Two lanes, as the proposal puts it: **Lane B** is the open web (feeds,
+aggregators, GDELT) and **Lane A** is content you already pay for. Lane A has two
+adapters, and neither one bypasses anything:
+
+* `kind: imap` reads the newsletter from **your own mailbox** over IMAP. This is
+  the recommended path: it is your subscription, it arrives in full, images
+  included, and it needs no browser, no scraping and no bot-detection games.
+  Credentials come from `PAPERD_IMAP_*` env vars, never from config, and the
+  Message-ID is the idempotency key.
+* `kind: authed_web` reads a gated page with a cookie **you already hold**
+  (`options.cookie_env` or `cookie_file`). It refuses to run unless the source
+  declares `rights: personal_only` **and** `options.personal_use: true`.
+
+Both are for a single-reader personal edition, and the code enforces that:
+
+* every article from such a source carries `personal_use = true`;
+* `paperd export` **refuses** to write a file containing personal-only articles
+  unless you pass `--personal-edition` (or set `PAPERD_PERSONAL_EDITION=1`);
+* the edition date is anchored to the 06:00 IST cutoff, so 03:00 on the 18th
+  still belongs to the 17th's edition and re-runs overwrite rather than duplicate.
+
+> **Say it once, plainly.** A paid newsletter's terms almost certainly forbid
+> automated access and redistribution, even when you are a subscriber, and
+> copyright does not care that the edition is personal. This is built for one
+> reader who does not distribute it. Whether that is acceptable to each publisher
+> is a judgement for you, not a clearance from this software - and I am not a
+> lawyer.
+
+### Media
+
+Images are downloaded at ingest, not hotlinked: publisher CDNs move and a broken
+image is a printing error. `ingest/media.py` stores each asset under
+`data/media/<edition>/`, measures it, and rewrites `body_html` to point at the
+local copy. The `media` table keeps `width`, `height`, `caption`, `credit`,
+`licence` and `is_chart`. Tracking pixels (1x1, under 2 KB) are skipped; charts
+and infographics are flagged so the composer does not crop them like photos.
+Placement is gated on real pixels: `MediaStore.placeable()` requires >=800 px, an
+aspect ratio of 1.2-2.4, and **a credit** - an uncredited image is not placeable,
+which is what a real desk does.
+
+### Coverage on a restricted network
+
+`paperd doctor` answers "why is this source not working" and, more usefully,
+"does every source still have a path to content". On a network that refuses
+publishers (an egress allowlist, a corporate proxy, a firewall), the direct feed
+fails with `connect failed` — nothing to fix in code. So `config/sources.yaml`
+carries a top-level `fallbacks:` map naming, for each such source, the aggregator
+query that covers it (`site:livemint.com`, `site:economist.com`, ...).
+
+```
+coverage: 81/81 sources have a working path (100.0%)
+  direct              39
+  via fallback        42
+  unreachable, no fallback 0
+  failing for a fixable reason 0
+```
+
+A fallback only counts if the source it points at actually answered in this run,
+so the number cannot be gamed. Fallback sources carry `rights: headline_link`:
+headline and dek only, which is all an aggregator grants.
+
+A source can also be marked `deferred: true` in config: it is parked on purpose
+(no feed URL yet), so `paperd doctor` reports it as `deferred` and never counts it
+as a gap to fix.
+
+The same map also expresses "this publication has no feed of its own, its content
+arrives through other sources" - the Mint and Indian Express briefings, for
+example, are the content of their section feeds. `paperd doctor --all` reports
+those with the cause `covered` rather than counting them as missing.
+
+### Premium and paywalled outlets
+
+The Economist, the Wall Street Journal and the Financial Times publish free RSS
+feeds, but each item is only a **headline, a one-line summary and a link** - the
+article itself sits behind a metered paywall. Those sources therefore carry
+`options: {fetch_body: false}`: the pipeline never requests the article page,
+because what comes back is a paywall stub, and printing it would be a rights
+problem rather than a technical one.
+
+What you get from them is a `body_status` of `skipped` with a dek-length
+`body_text`. That is enough for a **briefs column, a world-news ticker or an
+"Also in the papers" line**, and not enough for a column. Stage 2 must treat
+`word_count` under ~40 as brief material. If you hold a licence for one of these
+titles, set `fetch_body: true` (and, for a subscriber cookie, extend `Fetcher`
+with the appropriate header) - the code path is otherwise unchanged.
+
+> The WSJ moved its feeds in January 2025. `feeds.a.dj.com/rss/*.xml` still
+> loads but serves stories that stopped then; the current addresses are
+> `feeds.content.dowjones.io/public/rss/<NAME>` with no `.xml` suffix. This repo
+> uses the current ones.
+
+`config/newsletters.yaml` - the 25 newsletters and independent publications from
+the brief (The India Cable, The Signal, Scroll, The Quint, The Grey Area,
+Anticipating the Unintended, India Inside Out, India: Politics Power & Public
+Discourse, Get Down and Shruti, SharpSwarajya, BOOM, IndiaSpend, Article 14, The
+Ken, Indian Express Briefing, Reuters Briefing, BBC Briefing, The Morning
+Context, Mint Top of the Morning, The India Fix, PRS India, This Is India,
+InsightNE, Filter Coffee). Each carries its home section.
+
+> **Fill in the feed URLs.** They are registered with `url: null` and
+> `enabled: false` because a publication's feed URL has to be confirmed, not
+> guessed. Put in `<publication>.substack.com/feed` (or the custom-domain
+> `/feed`), set `enabled: true`, then run `paperd sources verify --all`.
+
+### Adding sources
+
+1. `paperd sources-add --name X --homepage https://... --write` (verifies first), or
+2. Edit `config/sources.yaml` (or `newsletters.yaml`) by hand, or
+3. `paperd opml import feeds.opml --aggregator feedly`, or
+4. `paperd opml import feeds.opml --emit-yaml >> config/sources.yaml`.
+
+Then `paperd init` to register and `paperd sources verify` to confirm.
+
+Per-source options:
+
+| Option | Meaning |
+|---|---|
+| `fetch_body: false` | Never request the article page (paywalled outlets). The story is stored dek-only. |
+| `resolve_urls: N` | Google News only: spend up to N batchexecute calls per run recovering publisher URLs. |
+| `query` / `topic` | Google News and GDELT: the search string or topic feed to pull. |
+| `maxrecords` / `timespan` / `sort` | GDELT DOC 2.0 query controls. |
+| `keep_summary: true` | Google News only: keep the cluster text as the dek (off by default, it is a mash of rival headlines). |
+
+---
+
+## Schema
+
+| Table | Purpose |
+|---|---|
+| `sources` | One row per fetchable origin: key, kind, url, home section, weight, `preserve_body`, options |
+| `articles` | Normalised story: canonical URL (unique), title, dek, author, published_at, section + confidence, topics, word/char count, `body_text`, `body_html`, image, `content_hash`, `simhash`, `duplicate_of_id`, `body_status`, `url_status`, raw JSON |
+| `feed_state` | ETag, Last-Modified, last status, error, consecutive failures, totals |
+| `ingest_runs` | One row per run: counts, per-source outcome, errors |
+| `duplicate_candidates` | Near-duplicate pairs with Hamming distance |
+
+---
+
+## Hand-off to stage 2
+
+`paperd export --out data/edition.jsonl` writes one JSON object per line:
+
+```json
+{"id": 41, "title": "...", "summary": "...", "body_text": "...", "word_count": 377,
+ "section": "odisha", "section_confidence": 0.72, "topics": ["judiciary"],
+ "publisher": "The Hindu", "author": "Satyasundar Barik", "url": "...",
+ "canonical_url": "...", "image_url": "...", "published_at": "2026-12-17T20:54:33+00:00",
+ "fetched_at": "...", "language": "en", "source_key": "hindu-odisha",
+ "source_weight": 1.5, "duplicate_of_id": null, "body_status": "fetched"}
+```
+
+Stage 2 needs nothing else: no database access, no adapter knowledge.
+
+---
+
+## Configuration
+
+Every value is env-overridable; `.env.example` lists them all with the built-in
+defaults.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `PAPERD_DATABASE_URL` | `sqlite+pysqlite:///data/paperd.db` | Any SQLAlchemy URL (Postgres: `postgresql+psycopg://...`) |
+| `PAPERD_CONFIG_DIR` | `config/` | Where `sources.yaml`, `newsletters.yaml`, `desks.yaml` live |
+| `PAPERD_CACHE_DIR` | `data/cache/` | Google News URL resolution cache |
+| `PAPERD_USER_AGENT` | `TheNewsBot/0.1 (+repo url)` | Identify your bot; put a real contact here |
+| `PAPERD_CONCURRENCY` | `12` | Max concurrent requests overall |
+| `PAPERD_PER_HOST_DELAY` | `0.0` | Minimum seconds between requests to one host (0 = no artificial pacing) |
+| `PAPERD_REQUEST_TIMEOUT` | `20` | Seconds |
+| `PAPERD_MAX_RETRIES` | `3` | Attempts for 429/5xx and timeouts (connect failures fail fast) |
+| `PAPERD_FETCH_BODIES` | `1` | `0` to ingest deks only |
+| `PAPERD_BODY_MAX_BYTES` | `2000000` | Truncate oversized pages |
+| `PAPERD_SIMHASH_THRESHOLD` | `3` | Hamming distance treated as the same story |
+| `PAPERD_MAX_PER_HOST` | `3` | Max simultaneous connections to one host |
+| `PAPERD_RESPECT_ROBOTS` | `1` | Obey robots.txt for article pages (Disallow = hard skip, Crawl-delay = spacing) |
+| `PAPERD_ROBOTS_EXEMPT_FEEDS` | `1` | Published feeds skip the robots check (set 0 for the strictest reading) |
+| `PAPERD_DEFAULT_RIGHTS` | `excerpt` | Rights for a source that does not declare one |
+| `PAPERD_FETCH_MEDIA` | `1` | Download images at ingest |
+| `PAPERD_MEDIA_DIR` | `data/media` | Where downloaded assets live |
+| `PAPERD_IMAP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | - | Lane A mailbox credentials |
+| `PAPERD_PERSONAL_EDITION` | `0` | Required before personal-only material may be exported |
+| `PAPERD_HTML_BACKEND` | `bs4` | HTML parser: `bs4` (forgiving), `selectolax` (Lexbor, faster), `auto` (selectolax if installed) |
+| `PAPERD_LOG_LEVEL` | `INFO` | |
+
+### Scheduling
+
+`.github/workflows/ingest.yml` runs every three hours and on demand, uploads the
+database and the JSONL export as artifacts. For a real deployment, point the same
+command at Postgres and a persistent disk:
+
+```bash
+*/15 * * * * cd /srv/the-news && PAPERD_DATABASE_URL=postgresql+psycopg://... paperd ingest --since 3h
+```
+
+Watch `feed_state.consecutive_failures` - three in a row means a feed changed its
+URL or blocked you.
+
+---
+
+## Testing
+
+```bash
+pytest            # 104 tests, offline, no network
+```
+
+Fixtures in `tests/fixtures/` are real trimmed feeds (The Hindu, TOI, Google
+News, Bing) plus synthetic Substack, GDELT, OPML and a publisher page with a full
+set of furniture. The pipeline test drives the real code path through
+`httpx.MockTransport` against a real SQLite file, and covers 304 handling,
+body fetching, newsletter bodies, wire-copy flagging, dry runs, `--since`, future
+timestamps and a failed source not stopping the run.
+
+`test_backends.py` is the contract between the two HTML parsers: the same fixtures
+must produce identical column text, identical metadata and identical boilerplate
+removal on both, and the bs4 fallback is tested by pretending selectolax is
+missing. Every extraction test in `test_extract.py` runs once per installed
+backend.
+
+### Continuous integration
+
+| Workflow | Trigger | Does |
+|---|---|---|
+| `.github/workflows/ci.yml` | push to `main`, every PR, manual | **lint** (ruff error rules + `compileall`), **test** (pytest on 3.11 and 3.12, plus a CLI smoke run of `init`/`sources list`/`desks`), **package** (`python -m build`, artifact) |
+| `.github/workflows/ingest.yml` | every 3 hours, manual with `since`/`limit` inputs | restores the database and the Google News resolution cache, runs `ingest`, prints `stats` and `runs`, exports `data/edition.jsonl`, saves the cache and uploads the database + JSONL as artifacts for 14 days |
+
+No secrets are needed: every source is a public feed. To move a deployment to
+Postgres, set `PAPERD_DATABASE_URL` as a repository secret and drop the
+`upload-artifact` step.
+
+---
+
+## Known limits
+
+* **No paywall circumvention.** The ingest fetches what a feed offers and what a
+  public page serves; it never logs in, replays a cookie or touches an archive.
+  robots.txt *is* obeyed. Confirm you have the
+  right to republish each source before printing it - that is an operator
+  decision, and stage 2 should record the rights status per source. The Economist,
+  WSJ and FT are configured dek-only for exactly this reason.
+* **Some feeds could not be verified live** from the build environment (NDTV via
+  FeedBurner, Indian Express, Hindustan Times, Mint, Business Standard, The Wire,
+  Scroll, BBC, Guardian, The Hindu BusinessLine, The Economist, WSJ, FT, GDELT,
+  Substack). Their adapters and parsers are covered by fixtures, and their URLs
+  come from the publishers' own RSS pages, but run `paperd sources verify` once
+  on your machine - it prints HTTP status and item count per source.
+* **Near-duplicate search is in-memory over the last 5 days** (max 5,000 rows).
+  Fine at ~1,000 stories/day; beyond that, add SimHash banding or a vector index.
+* **No image download** - only the lead image URL is recorded.
+* **The wheel ships no config.** `config/*.yaml` lives in the checkout, not in
+  the package: run the CLI from a clone (as the CI `test` job does). Without the
+  files the desk classifier falls back to its built-in defaults and no sources load -
+  it degrades, it does not crash.
+* **English only** in the current taxonomy; the schema has a `language` column
+  and the extractor is Unicode-safe, so an Odia edition is a config problem, not
+  a rewrite.
+
+## Roadmap
+
+1. **Ingest** - done.
+2. **Editorial**: story scoring (freshness, source weight, section mix, topic
+   balance), quota per page, column-length budgeting, then trimming each story to
+   its allotted words without losing the lede.
+3. **Layout**: page grid, column flow, headline sizing, image placement, standing
+   elements (masthead, folio, briefs, weather).
+4. **Render**: PDF with embedded fonts, then a diff-friendly edition archive.
+
+## License
+
+MIT.

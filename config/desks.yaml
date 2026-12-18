@@ -1,0 +1,513 @@
+# The News - section taxonomy.
+#
+# Used by the ingest stage to tag every story with the page an editor would
+# most likely put it on, so the editorial stage can work section by section.
+#
+# How scoring works (paperd/taxonomy.py):
+#   score = (title keyword hits x 3) + (summary hits x 1.5) + (body hits x 1)
+#           x priority, then + 6 if the feed's own section maps to this one.
+# `priority` lets a narrow, high-value page (odisha, fact_check, northeast) win
+# over a broad one (national) when both match.
+#
+# `source_section_map` translates a feed's own path/label into a canonical
+# section, e.g. The Hindu's "sci-tech" feed is our "technology".
+
+version: 1
+default_section: national
+
+source_section_map:
+  news/national: national
+  news/states: states
+  news/international: world
+  sci-tech: technology
+  entertainment: culture
+  sports: sport
+  edit: editorial
+  factcheck: fact_check
+  longreads: long_read
+
+sections:
+  front:
+    label: Page 1
+    priority: 0.0
+    keywords: []
+
+  national:
+    label: National
+    priority: 1.0
+    keywords:
+      - parliament
+      - lok sabha
+      - rajya sabha
+      - government
+      - ministry
+      - supreme court
+      - high court
+      - election commission
+      - cabinet
+      - prime minister
+      - home ministry
+      - governor
+      - chief minister
+      - policy
+      - bill
+      - ordinance
+
+  odisha:
+    label: Odisha
+    priority: 1.5
+    keywords:
+      - odisha
+      - bhubaneswar
+      - cuttack
+      - puri
+      - rourkela
+      - sambalpur
+      - berhampur
+      - balasore
+      - bhadrak
+      - koraput
+      - kalahandi
+      - mayurbhanj
+      - keonjhar
+      - sundargarh
+      - ganjam
+      - khordha
+      - angul
+      - dhenkanal
+      - jajpur
+      - kendrapara
+      - nabarangapur
+      - rayagada
+      - malkangiri
+      - nayagarh
+      - boudh
+      - subarnapur
+      - deogarh
+      - jharsuguda
+      - bargarh
+      - nuapada
+      - jagannath
+      - srimandir
+      - ratna bhandar
+      - biju janata dal
+      - biju patnaik
+      - naveen patnaik
+      - mohan majhi
+      - odisha assembly
+
+  states:
+    label: States
+    priority: 1.0
+    keywords:
+      - kerala
+      - tamil nadu
+      - karnataka
+      - andhra pradesh
+      - telangana
+      - west bengal
+      - maharashtra
+      - gujarat
+      - rajasthan
+      - madhya pradesh
+      - uttar pradesh
+      - bihar
+      - jharkhand
+      - chhattisgarh
+      - punjab
+      - haryana
+      - goa
+      - himachal
+      - uttarakhand
+      - jammu
+      - kashmir
+      - ladakh
+      - puducherry
+      - state government
+
+  northeast:
+    label: North-East
+    priority: 1.2
+    keywords:
+      - north-east
+      - northeast
+      - assam
+      - manipur
+      - mizoram
+      - nagaland
+      - tripura
+      - meghalaya
+      - sikkim
+      - arunachal
+      - imphal
+      - guwahati
+      - shillong
+      - kohima
+      - agartala
+      - aizawl
+      - itanagar
+      - gangtok
+      - bodo
+      - afspa
+
+  business:
+    label: Business
+    priority: 1.0
+    keywords:
+      - economy
+      - gdp
+      - inflation
+      - rbi
+      - reserve bank
+      - sebi
+      - gst
+      - budget
+      - fiscal
+      - trade deficit
+      - exports
+      - imports
+      - rupee
+      - bank
+      - lending
+      - startup
+      - funding
+      - ipo
+      - merger
+      - acquisition
+      - corporate
+      - revenue
+      - profit
+      - quarterly results
+      - msme
+      - employment
+
+  markets:
+    label: Markets
+    priority: 1.1
+    keywords:
+      - sensex
+      - nifty
+      - bse
+      - nse
+      - stock market
+      - stocks
+      - shares
+      - rally
+      - fii
+      - dii
+      - mutual fund
+      - bond yield
+      - gold price
+      - crude
+      - derivatives
+      - market cap
+
+  technology:
+    label: Technology
+    priority: 1.1
+    keywords:
+      - technology
+      - artificial intelligence
+      - semiconductor
+      - chip
+      - smartphone
+      - telecom
+      - 5g
+      - internet
+      - cyber
+      - hacking
+      - data breach
+      - satellite
+      - infosys
+      - tcs
+      - wipro
+      - google
+      - meta
+      - openai
+      - nvidia
+      - apple
+      - microsoft
+      - platform
+      - digital
+
+  science:
+    label: Science
+    priority: 1.0
+    keywords:
+      - isro
+      - space
+      - satellite launch
+      - research
+      - study
+      - scientists
+      - nasa
+      - climate
+      - vaccine
+      - genome
+      - physics
+      - chemistry
+      - biology
+      - discovery
+      - astronomy
+      - biodiversity
+      - wildlife
+
+  health:
+    label: Health
+    priority: 1.1
+    keywords:
+      - health
+      - hospital
+      - disease
+      - outbreak
+      - dengue
+      - malaria
+      - covid
+      - vaccination
+      - doctor
+      - medical
+      - icmr
+      - who
+      - nutrition
+      - mental health
+      - ayushman
+
+  education:
+    label: Education
+    priority: 1.0
+    keywords:
+      - education
+      - school
+      - college
+      - university
+      - exam
+      - neet
+      - jee
+      - upsc
+      - cbse
+      - icse
+      - admission
+      - students
+      - teacher
+      - ugc
+      - aicte
+      - scholarship
+
+  world:
+    label: World
+    priority: 1.0
+    keywords:
+      - united states
+      - china
+      - pakistan
+      - bangladesh
+      - sri lanka
+      - nepal
+      - russia
+      - ukraine
+      - israel
+      - gaza
+      - iran
+      - european union
+      - united nations
+      - foreign minister
+      - bilateral
+      - treaty
+      - sanctions
+      - nato
+      - g20
+      - brics
+      - visa
+      - immigration
+      - tariff
+
+  opinion:
+    label: Opinion
+    priority: 1.1
+    keywords:
+      - opinion
+      - comment
+      - column
+      - analysis
+      - perspective
+      - op-ed
+      - argument
+
+  editorial:
+    label: Editorial
+    priority: 1.2
+    keywords:
+      - editorial
+      - our view
+      - the hindu says
+      - leader
+      - edit page
+
+  sport:
+    label: Sport
+    priority: 1.0
+    keywords:
+      - cricket
+      - test match
+      - odi
+      - t20
+      - ipl
+      - bcci
+      - icc
+      - hockey
+      - football
+      - olympics
+      - asian games
+      - badminton
+      - tennis
+      - kabaddi
+      - athletics
+      - chess
+      - tournament
+      - medal
+      - world cup
+
+  culture:
+    label: Culture
+    priority: 1.0
+    keywords:
+      - film
+      - cinema
+      - bollywood
+      - music
+      - art
+      - book
+      - novel
+      - theatre
+      - festival
+      - dance
+      - artist
+      - review
+      - ott
+      - documentary
+      - heritage
+      - museum
+
+  fact_check:
+    label: Fact Check
+    priority: 1.4
+    keywords:
+      - fact check
+      - fact-check
+      - misinformation
+      - fake news
+      - viral claim
+      - misleading
+      - debunked
+      - hoax
+      - false claim
+
+  data:
+    label: Data
+    priority: 1.1
+    keywords:
+      - data
+      - survey
+      - census
+      - nfhs
+      - statistics
+      - index
+      - dataset
+      - chart
+      - report finds
+
+  parliament:
+    label: Parliament
+    priority: 1.2
+    keywords:
+      - parliament
+      - lok sabha
+      - rajya sabha
+      - question hour
+      - zero hour
+      - standing committee
+      - bill passed
+      - legislation
+      - session
+
+  long_read:
+    label: Long Read
+    priority: 1.1
+    keywords:
+      - long read
+      - investigation
+      - ground report
+      - feature
+      - profile
+      - explainer
+      - deep dive
+      - photo essay
+
+topics:
+  elections:
+    - election
+    - poll
+    - voting
+    - ballot
+    - by-election
+    - campaign
+    - voter
+  judiciary:
+    - court
+    - judge
+    - verdict
+    - hearing
+    - petition
+    - cbi
+    - probe
+  monsoon:
+    - monsoon
+    - rainfall
+    - flood
+    - cyclone
+    - drought
+    - heatwave
+  energy:
+    - power
+    - electricity
+    - coal
+    - solar
+    - renewable
+    - oil
+    - gas
+    - fuel
+  agriculture:
+    - farmer
+    - crop
+    - paddy
+    - procurement
+    - mandi
+    - msp
+    - fertiliser
+  cricket:
+    - cricket
+    - bcci
+    - ipl
+    - test
+    - odi
+    - t20
+  isro:
+    - isro
+    - gaganyaan
+    - pslv
+    - gslv
+    - chandrayaan
+  rbi:
+    - rbi
+    - repo rate
+    - monetary policy
+    - reserve bank
+  ai:
+    - artificial intelligence
+    - machine learning
+    - llm
+    - chatbot
+  budget:
+    - budget
+    - fiscal deficit
+    - finance ministry

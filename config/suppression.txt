@@ -1,0 +1,10 @@
+# URL or domain suppression list, checked at ingest before anything is stored.
+# One entry per line; blank lines and # comments ignored.
+# Matching: an entry matches if it equals the host, ends the host, or appears
+# anywhere in the canonical URL. Use it for takedown requests and for domains
+# you have decided not to touch - no code change needed.
+#
+# examples:
+# example-paywalled-site.com
+# /premium/
+# thehindu.com/news/cities/kochi

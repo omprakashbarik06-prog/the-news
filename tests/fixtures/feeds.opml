@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Feedly board - India</title></head>
+  <body>
+    <outline text="India" title="India">
+      <outline type="rss" text="Scroll.in" title="Scroll.in" xmlUrl="https://scroll.in/feed" htmlUrl="https://scroll.in" />
+      <outline type="rss" text="The Wire" title="The Wire" xmlUrl="https://thewire.in/rss" htmlUrl="https://thewire.in" />
+      <outline type="rss" text="The Wire" title="The Wire" xmlUrl="https://thewire.in/rss/duplicate" />
+      <outline text="Odisha">
+        <outline type="rss" text="Odisha Bytes" title="Odisha Bytes" xmlUrl="https://odishabytes.com/feed/" />
+      </outline>
+    </outline>
+  </body>
+</opml>

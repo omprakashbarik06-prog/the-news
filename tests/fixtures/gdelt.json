@@ -1,0 +1,24 @@
+{
+  "articles": [
+    {
+      "url": "https://example-news.in/odisha/2026/12/mahanadi-tribunal-hearing",
+      "url_mobile": "",
+      "title": "Mahanadi tribunal to hear Odisha and Chhattisgarh on December 20",
+      "seendate": "20261218T041500Z",
+      "socialimage": "https://example-news.in/img/mahanadi.jpg",
+      "domain": "example-news.in",
+      "language": "English",
+      "sourcecountry": "India"
+    },
+    {
+      "url": "https://world-desk.example.org/asia/india-parliament-winter-session",
+      "url_mobile": "",
+      "title": "India's winter session: 14 bills listed, three likely to be dropped",
+      "seendate": "20261218T032000Z",
+      "socialimage": "",
+      "domain": "world-desk.example.org",
+      "language": "English",
+      "sourcecountry": "India"
+    }
+  ]
+}

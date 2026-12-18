@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Anticipating the Unintended</title>
+    <link>https://example.substack.com</link>
+    <description>Op-Ed / Economy &amp; Policy</description>
+    <item>
+      <title>The fiscal cost of freebies nobody counts</title>
+      <link>https://example.substack.com/p/fiscal-cost-of-freebies</link>
+      <guid isPermaLink="false">https://example.substack.com/p/fiscal-cost-of-freebies</guid>
+      <pubDate>Thu, 17 Dec 2026 06:30:00 GMT</pubDate>
+      <dc:creator>Pranay Kotasthane</dc:creator>
+      <description>A short teaser that must not be used when the full body is present.</description>
+      <content:encoded><![CDATA[
+        <p>Every State budget in India now carries a line item that is politically untouchable and fiscally invisible: the subsidy that is delivered as a promise rather than a payment.</p>
+        <p>The problem is not the spending itself. It is that the commitment is off-balance-sheet until the year it is honoured, which means the legislator who approves it never sees its cost.</p>
+        <p>Three States illustrate the pattern. In each, the announced scheme grew faster than the State's own tax revenue, and the gap was closed with borrowings that are reported as capital expenditure.</p>
+        <h2>What a legislature can actually do</h2>
+        <p>Publishing a five-year cost projection alongside every new scheme would change the debate more than any rule.</p>
+        <p><strong>Subscribe now</strong></p>
+        <p>Share this post</p>
+        <p>Pranay Kotasthane is the deputy director of the Takshashila Institution and teaches at the Indian Institute of Science.</p>
+        <p>Follow us on X and LinkedIn for more such analysis.</p>
+      ]]></content:encoded>
+    </item>
+    <item>
+      <title>Why India's chip subsidy needs a second look</title>
+      <link>https://example.substack.com/p/chip-subsidy-second-look</link>
+      <guid isPermaLink="false">https://example.substack.com/p/chip-subsidy-second-look</guid>
+      <pubDate>Wed, 16 Dec 2026 05:00:00 GMT</pubDate>
+      <dc:creator>RSJ</dc:creator>
+      <description>Teaser only.</description>
+      <content:encoded><![CDATA[
+        <p>The semiconductor incentive is written as a capital subsidy, but the binding constraint for most Indian firms is not capital - it is the design talent pipeline.</p>
+        <p>Read more: our earlier note on fab economics.</p>
+      ]]></content:encoded>
+    </item>
+  </channel>
+</rss>

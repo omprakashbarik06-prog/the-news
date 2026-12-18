@@ -1,0 +1,25 @@
+# data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# env / editors
+.env
+.idea/
+.vscode/
+.DS_Store
