@@ -1,0 +1,83 @@
+name: Ingest
+
+# Scheduled ingest. Produces two artifacts per run: the database and the JSONL
+# hand-off for the editorial stage. For a production deployment, replace the
+# artifact step with a Postgres URL in PAPERD_DATABASE_URL (repository secret)
+# and drop the upload.
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # every three hours
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Only items newer than this (24h, 7d, ISO date)"
+        required: false
+        default: "6h"
+      limit:
+        description: "Max items per source (blank = all)"
+        required: false
+        default: "25"
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore previous database + resolution cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/paperd.db
+            data/cache
+          key: paperd-${{ github.run_id }}
+          restore-keys: paperd-
+
+      - name: Register sources
+        run: paperd init
+
+      - name: Ingest
+        env:
+          PAPERD_USER_AGENT: "TheNewsBot/0.1 (+${{ github.server_url }}/${{ github.repository }})"
+        run: |
+          paperd ingest --since "${{ github.event.inputs.since || '6h' }}" \
+                         --limit "${{ github.event.inputs.limit || '25' }}" --json
+
+      - name: Report
+        run: |
+          paperd stats
+          paperd runs --limit 5
+
+      - name: Export for the editorial stage
+        run: paperd export --out data/edition.jsonl --since 48h --min-words 120
+
+      - name: Save database + cache
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/paperd.db
+            data/cache
+          key: paperd-${{ github.run_id }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperd-ingest-${{ github.run_id }}
+          path: |
+            data/paperd.db
+            data/edition.jsonl
+          retention-days: 14
+          if-no-files-found: warn
