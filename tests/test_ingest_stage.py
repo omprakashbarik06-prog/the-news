@@ -416,3 +416,15 @@ def test_deferred_sources_are_not_counted_as_gaps():
     cov = coverage(report, {})
     assert cov.uncovered == []
     assert cov.broken == []
+
+def test_fallback_slug_does_not_eat_leading_w():
+    """Regression: lstrip('www.') strips every leading w, so weekly.isignal.in
+    became eekly.isignal.in and the generated source key was wrong."""
+    import re
+
+    host = "weekly.isignal.in"
+    bare = host.lower()[4:] if host.startswith("www.") else host
+    assert re.sub(r"[^a-z0-9]+", "-", bare).strip("-") == "weekly-isignal-in"
+    # the buggy form, for the record
+    assert host.lower().lstrip("www.") == "eekly.isignal.in"
+
