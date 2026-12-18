@@ -53,11 +53,34 @@ def get_engine(url: str | None = None, echo: bool = False) -> Engine:
     return engine
 
 
+def _add_missing_columns(engine: Engine) -> None:
+    """Additive migration for a column introduced after a database was created.
+
+    create_all() never alters an existing table, so a new column would otherwise
+    mean dropping the database. Only nullable columns are handled, which is all
+    this schema adds.
+    """
+    from sqlalchemy import inspect, text
+
+    wanted = {"articles": {"story_id": "INTEGER"}}
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table_name, columns in wanted.items():
+            if table_name not in existing_tables:
+                continue
+            have = {c["name"] for c in inspector.get_columns(table_name)}
+            for column, ddl in columns.items():
+                if column not in have:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column} {ddl}"))
+
+
 def init_db(url: str | None = None, drop: bool = False) -> Engine:
     engine = get_engine(url)
     if drop:
         Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return engine
 
 

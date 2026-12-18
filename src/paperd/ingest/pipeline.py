@@ -247,12 +247,17 @@ class IngestPipeline:
 
         # 3. Normalise, classify, de-duplicate, store.
         for item, (body, body_status) in zip(fresh, bodies):
+            # A savepoint per item, not session.rollback(). Rolling the session back
+            # also discarded the Source row created for this source and every
+            # article already stored for it, so the next item then failed with
+            # "FOREIGN KEY constraint failed" - which is exactly what one BBC item
+            # did in production, taking its source's other work with it.
             try:
-                article, is_new = self._store_item(item, spec, source_row, body, body_status)
+                with self.session.begin_nested():
+                    article, is_new = self._store_item(item, spec, source_row, body, body_status)
             except Exception as exc:  # noqa: BLE001
                 result.errors.append(f"{item.url}: {type(exc).__name__}: {exc}")
                 log.warning("item failed source=%s url=%s err=%s", spec.key, item.url, exc)
-                self.session.rollback()
                 continue
             if is_new:
                 result.articles_new += 1

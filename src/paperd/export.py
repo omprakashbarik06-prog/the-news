@@ -46,6 +46,11 @@ class EditorialRecord:
     personal_use: bool = False
     edition_date: str | None = None
     corroboration_count: int = 1
+    #: stage 3 fields: which story this article belongs to, and how many outlets
+    #: reported it. Null until `paperd cluster` has run.
+    story_id: int | None = None
+    story_headline: str | None = None
+    corroboration: int = 1
 
 
 def _iso(value: dt.datetime | None) -> str | None:
@@ -81,8 +86,15 @@ def collect_records(
     if limit:
         query = query.limit(limit)
 
+    from paperd.store.models import Story
+
+    rows = session.execute(
+        query.add_columns(Story.id, Story.headline, Story.corroboration)
+        .join(Story, Story.id == Article.story_id, isouter=True)
+    ).all()
+
     records: list[EditorialRecord] = []
-    for article, source in session.execute(query).all():
+    for article, source, story_id, story_headline, corroboration in rows:
         records.append(
             EditorialRecord(
                 id=article.id,
@@ -110,6 +122,9 @@ def collect_records(
                 personal_use=article.personal_use,
                 edition_date=article.edition_date.isoformat() if article.edition_date else None,
                 corroboration_count=article.corroboration_count,
+                story_id=story_id,
+                story_headline=story_headline,
+                corroboration=corroboration if corroboration is not None else 1,
             )
         )
     return records

@@ -719,6 +719,42 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cluster(args: argparse.Namespace) -> int:
+    """Stage 3: group articles into stories."""
+    from paperd.cluster.build import build as build_stories
+
+    since = parse_since(args.since) if args.since else None
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+    init_db()
+    with session_scope() as session:
+        report = build_stories(
+            session, since=since, edition_date=edition_date,
+            max_members=args.max_members, dry_run=args.dry_run,
+        )
+    if not report.members:
+        print("nothing to cluster in this window")
+        return 0
+    print(f"clustered {report.members} articles into {report.stories} stories")
+    print(f"  multi-source stories : {report.multi_source}")
+    print(f"  singletons           : {report.singletons}")
+    print(f"  largest              : {report.largest} members")
+    if report.capped:
+        print(f"  capped at {args.max_members}     : {report.capped}")
+    for example in report.examples:
+        print(f"    {example}")
+    if args.dry_run:
+        print("\ndry run: nothing written")
+    else:
+        print(f"\nwrote {report.stories} rows to stories, linked {report.members} articles")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     since = parse_since(args.since)
     personal = bool(args.personal_edition or settings.personal_edition)
@@ -879,6 +915,13 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--write-fallbacks", action="store_true",
                         help="write those proposals into config/sources.yaml")
     doctor.set_defaults(func=cmd_doctor)
+
+    cluster = sub.add_parser("cluster", help="stage 3: group articles into stories")
+    cluster.add_argument("--since", default="36h", help="window to cluster (default 36h)")
+    cluster.add_argument("--edition-date", default=None, help="edition the stories belong to")
+    cluster.add_argument("--max-members", type=int, default=40)
+    cluster.add_argument("--dry-run", action="store_true")
+    cluster.set_defaults(func=cmd_cluster)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")

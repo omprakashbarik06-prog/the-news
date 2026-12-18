@@ -117,6 +117,11 @@ class Article(Base):
     edition_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True, index=True)
     #: distinct independent outlets known to carry this story (prominence signal)
     corroboration_count: Mapped[int] = mapped_column(Integer, default=1)
+    #: the story this article belongs to (stage 3); null until clustered
+    story_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stories.id", ondelete="SET NULL"), index=True, default=None
+    )
+
 
     word_count: Mapped[int] = mapped_column(Integer, default=0)
     char_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -253,3 +258,29 @@ class Media(Base):
     is_chart: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(24), default="stored")  # stored|failed|skipped
     downloaded_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Story(Base):
+    """A story: one event, however many articles reported it (stage 3).
+
+    ``corroboration`` is the count of distinct publishers - the prominence signal
+    the editorial stage ranks on, and the reason twelve copies of a wire story are
+    one story rather than twelve candidates.
+    """
+
+    __tablename__ = "stories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edition_date: Mapped[dt.date | None] = mapped_column(Date, index=True, default=None)
+    headline: Mapped[str] = mapped_column(Text, default="")
+    representative_id: Mapped[int | None] = mapped_column(
+        ForeignKey("articles.id", ondelete="SET NULL"), default=None
+    )
+    member_count: Mapped[int] = mapped_column(Integer, default=1)
+    corroboration: Mapped[int] = mapped_column(Integer, default=1)
+    joined_by: Mapped[str | None] = mapped_column(String(16), default=None)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+    __table_args__ = (Index("ix_stories_edition_corr", "edition_date", "corroboration"),)
