@@ -75,6 +75,8 @@ jobs:
         run: paperd enrich --edition-date "$(date -u +%F)"
       - name: Editorial - filter, score, allocate
         run: paperd editorial --edition-date "$(date -u +%F)"
+      - name: Copy desk - clean, style, fit
+        run: paperd copydesk --edition-date "$(date -u +%F)"
 
       - name: Export for the editorial stage
         run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
