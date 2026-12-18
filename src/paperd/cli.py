@@ -923,6 +923,43 @@ def cmd_layout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gate(args: argparse.Namespace) -> int:
+    """Stage 10: decide whether this edition may print."""
+    from pathlib import Path
+
+    from paperd.layout.design import load_design
+    from paperd.qa.gate import BLOCKER, QUALITY, gate
+    from paperd.render.pdf import load_model
+
+    model_path = Path(args.model)
+    if not model_path.exists():
+        print(f"no page model at {args.model} - run `paperd layout` first")
+        return 2
+
+    report = gate(load_model(model_path), load_design(), strict=args.strict)
+    print(report.summary())
+
+    shown = 0
+    for finding in report.findings:
+        if finding.severity == BLOCKER or args.verbose:
+            print(f"  {finding.line()}")
+            shown += 1
+    quality = report.quality
+    if quality and not args.verbose:
+        by_check: dict[str, int] = {}
+        for f in quality:
+            by_check[f.check] = by_check.get(f.check, 0) + 1
+        for check, n in sorted(by_check.items(), key=lambda kv: -kv[1]):
+            print(f"  [quality] {check}: {n}")
+
+    if not report.passed:
+        print(f"  REFUSED - {len(report.blockers)} blocker(s)"
+              + (f", {len(quality)} quality finding(s) under --strict" if args.strict else ""))
+        return 1
+    print(f"  PASS - {len(quality)} quality finding(s) recorded, none blocking")
+    return 0
+
+
 def cmd_media(args: argparse.Namespace) -> int:
     """Fetch pictures for articles we already hold, which ingest will not revisit."""
     import asyncio as _asyncio
@@ -1250,6 +1287,13 @@ def build_parser() -> argparse.ArgumentParser:
     media.add_argument("--limit", type=int, default=200)
     media.add_argument("--dry-run", action="store_true")
     media.set_defaults(func=cmd_media)
+
+    gate = sub.add_parser("gate", help="stage 10: refuse to ship a page that is wrong")
+    gate.add_argument("--model", default="data/pages.json")
+    gate.add_argument("--strict", action="store_true",
+                      help="treat quality findings as failures too")
+    gate.add_argument("--verbose", action="store_true", help="print every finding")
+    gate.set_defaults(func=cmd_gate)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")

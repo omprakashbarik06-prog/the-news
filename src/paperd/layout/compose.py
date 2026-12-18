@@ -480,6 +480,11 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
 
     new_page()
     for box in boxes:
+        # A story may not appear twice on one page. When a story is split, its
+        # continuation has to turn the page - otherwise the split was pointless and
+        # the reader gets the same headline twice.
+        if box.story_id and any(b.story_id == box.story_id for b in page.boxes):
+            new_page()
         trial = row + [box]
         spans = spans_for(trial)
         fits = (spans is not None
@@ -521,6 +526,9 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
                 ladder=design.ladder(kind), max_lines=3 if index == 0 else 2,
                 font=register_all()["display" if index == 0 else "serif_bold"].name,
             )
+            # record the kind the headline was actually fitted to, or the gate judges
+            # it against a ladder it was never set on
+            box.kind = kind
             box.headline, box.size, box.lines = fitted.text, fitted.size, fitted.lines
         page.density = min(1.0, sum(b.ci for b in page.boxes)
                            / max(FRAME_CI_PER_COLUMN * grid.columns, 1))
