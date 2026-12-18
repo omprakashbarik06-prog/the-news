@@ -49,6 +49,7 @@ jobs:
           path: |
             data/paperd.db
             data/cache
+            data/media
           key: paperd-${{ github.run_id }}
           restore-keys: paperd-
 
@@ -96,6 +97,7 @@ jobs:
           path: |
             data/paperd.db
             data/cache
+            data/media
           key: paperd-${{ github.run_id }}
 
       - name: Upload artifacts
@@ -107,5 +109,6 @@ jobs:
             data/edition.jsonl
             data/pages.json
             data/edition.pdf
+            data/media
           retention-days: 14
           if-no-files-found: warn
