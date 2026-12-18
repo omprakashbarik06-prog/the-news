@@ -19,7 +19,7 @@ dependencies = [
   "PyYAML>=6.0",
   "trafilatura>=2.0",
   "readability-lxml>=0.8",
-  "pillow>=10.0"
+  "pillow>=10.0",
 ]
 
 keywords = ["newspaper", "rss", "ingest", "news", "pipeline", "pdf"]
@@ -39,7 +39,7 @@ Homepage = "https://github.com/omprakashbarik06-prog/the-news"
 Issues = "https://github.com/omprakashbarik06-prog/the-news/issues"
 
 [project.optional-dependencies]
-# Faster HTML backend (Lexbor). Enable with THENEWS_HTML_BACKEND=selectolax.
+# Faster HTML backend (Lexbor). Enable with PAPERD_HTML_BACKEND=selectolax.
 speed = ["selectolax>=1.0"]
 postgres = ["psycopg[binary]>=3.1"]
 dev = [
