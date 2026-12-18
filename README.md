@@ -59,6 +59,9 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd enrich [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 4: entities per story, and a new / followup / repeat verdict against the last seven editions |
 | `paperd editorial [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 5: filter, score, allocate the eight pages, and report why each story missed |
 | `paperd copydesk [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 6: strip boilerplate, structure, apply house style, fit each slot to its column inches |
+| `paperd layout [--edition-date YYYY-MM-DD] [--out data/pages.json]` | Stage 7: compose pages against the template library and write the page model |
+| `paperd render [--model data/pages.json] [--out data/edition.pdf]` | Stage 9: draw the page model as an A3 PDF |
+| `paperd measure [--model data/pages.json]` | Stage 8: measure column fill, correct what can be corrected, report the rest |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -279,6 +282,249 @@ a faithful one. It is off by default and the workflow never passes it.
 
 Measured on the real edition: 3 slots, 1,460 words against 1,645 targeted, one slot
 under target because the story had no other member to pull copy from.
+
+## Stage 7: layout and typesetting
+
+`paperd layout` turns the plan into pages: an eight-column grid, a template library,
+and a page model as JSON for the renderer to draw. Two briefs bind it.
+
+**Form (Weekendavisen).** A strict classical foundation with quiet wit. One
+coherent type system - serif body, sans labels, display headlines - with a
+distinct folio per section and a muted section colour that tells the reader where
+they are. The personality is in small repeatable devices: an oversized quote mark
+on a story that carries one, a spot illustration on an opinion or city page. Never
+one large gimmick.
+
+**Substance (The Hindu).** Formal, institutional, text-forward. **Editorials run
+unsigned** - they represent the paper - and **Op-Eds run signed**, because they
+represent the author. `compose_page()` enforces both and marks the editorial box
+`no_byline`, so the distinction cannot be lost by accident.
+
+| Module | Spec | What it does |
+|---|---|---|
+| `grid.py` | 9.1 | **Broadsheet**: 380 x 545 mm, eight columns at a 1.60 in measure, 10 pt gutter, 11 pt baseline; heights snap **down** so a box never grows |
+| `templates.py` | 9.2 | Eleven templates - four front variants, seven inner - chosen by lowest mismatch against the copy |
+| `headline.py` | 9.4 | Size ladder from real Helvetica metrics, then the shortening ladder; never below 14 pt |
+| `compose.py` | - | Folios, section colour, devices, signed/unsigned, lead-versus-inner sizing |
+| `design.py` | - | The design system, read from `config/design.yaml` |
+
+### The Weekendavisen discipline, adapted to an Indian broadsheet
+
+The form brief is Weekendavisen's; the substance brief is The Hindu's. Where they
+pull against each other, the adaptation is recorded in `config/design.yaml`:
+
+| Weekendavisen | Adapted here | Why |
+|---|---|---|
+| Six-column classical grid | **Eight columns**, 1.19 in measure | An Indian broadsheet runs eight; two fact-checks describe The Hindu that way |
+| Bright colour switches between sections | Colour in the folio and rules only | The Hindu's register is austere; a filled colour panel would break it |
+| Wit scattered across every page | **One decorative device per page** | Appendix A asks for small and repeatable, not for volume |
+| Folio as section identity | `Bengaluru · NATIONAL · 4` | Appendix B: identify the edition first, because city pages change the content |
+| One display size for headlines | Front lead from 34 pt, inner lead from 26 pt | A page-5 lead is not a page-1 lead, in any paper |
+
+Structural devices are exempt from the one-per-page budget: `no_byline` on an
+editorial is a rule about who speaks, not a flourish.
+
+Measured on the real edition: 2 pages, 3 boxes, 5,484 words, `front_lead_sidebar`
+for page 1 and `news_brief_stack` for page 2, with page 2 flagged at 65 percent
+density - below the 85 percent the quality gate treats as a defect.
+
+**The page is a broadsheet, because eight columns need one.** The Hindu is an
+eight-column broadsheet - two independent fact-checks say so in as many words (AFP and
+Alt News, May 2026, both correcting a fake five-column page). Eight columns at 1.83 in
+needs a page about 396 mm wide, and A3 is 297 mm: on A3 the measure fell to 1.19 in and
+the type set **13.8 characters a line**, far below the 22 to 35 that newspaper columns
+are read in. At 380 x 545 mm the measure is 1.60 in and the type sets **23 characters**,
+inside the band.
+
+```
+A3        297 mm  ->  8 cols at 1.19 in  ->  13.8 chars/line   (choppy)
+A3        297 mm  ->  6 cols at 1.83 in  ->  23.0 chars/line   (in band)
+Broadsheet 380 mm ->  8 cols at 1.60 in  ->  23.0 chars/line   (in band, and the paper we copy)
+```
+
+**Not built yet:** the measure-and-adjust loop of spec 9.3. It needs the renderer
+to measure used column heights, so it belongs with stage 9. What the composer
+emits today is the page model, not positioned HTML.
+
+## The dynamic handler
+
+`paperd autofit` owns the page as a whole. It takes the packed model, places each
+story's picture, and works a ladder until the page is full - undoing any rung that
+does not improve it:
+
+| Page | Rung |
+|---|---|
+| short | grow the picture, then pull the next story up |
+| long | shrink the picture, then tighten the leading |
+| never | change the type size, the measure, the grid or the copy |
+
+Pictures are placed in the **composer**, before packing, because a picture added
+afterwards outgrew the row the box had already been given and the renderer clipped the
+story. A picture takes at most 35 percent of its box's copy depth and never more than
+the page has room for.
+
+## Pictures
+
+A story with an image that passed the strict gate prints it under the headline, with
+its credit beneath - an uncredited photo cannot run. If the image is missing, the
+space says so ("photograph held") rather than showing a stock photo.
+
+`paperd ingest` captures media when `PAPERD_FETCH_MEDIA=1`: the picture is downloaded
+at ingest and served from local storage, because publisher CDNs move and hotlinks rot.
+
+**This sandbox cannot fetch them.** The publisher image CDNs - `th-i.thgim.com` for
+The Hindu, `static.toiimg.com` for the Times of India - are not on the egress
+allowlist, so 97 articles arrive with an `image_url` and no local file. The code path
+is wired and tested; on a machine that can reach those hosts, the photographs appear
+without any change.
+
+## Stage 9: the renderer
+
+`paperd render` draws the page model as a **broadsheet PDF** - 380 by 545 mm (1077 by
+1545 points), eight columns at a 1.60 in measure, absolute positions. The type engine only breaks lines inside a box; it
+never decides where a box goes, which is spec 9.3's division of labour.
+
+| Piece | How it works |
+|---|---|
+| Grid | Eight columns at 1.19 in, 10 pt gutters, faint column rules drawn so the page keeps its promise |
+| Folio | `Bengaluru · FRONT · 1` in the section colour, with a rule under it - Appendix B's edition-first rule made visible |
+| Type | Serif body from `config/design.yaml`, display serif for a lead, sans for labels; every role has a fallback chain |
+| Boxes | Packed in rows left to right, wrapping when a span will not fit - a shelf packer, which is what a page is |
+| Body | Flowed across the span's sub-columns with real line breaking, carrying the remainder into the next column |
+| Packing | Rows fill the measure across, then the page's depth down, then the page turns - several stories to a page, as a paper does |
+| Spans | Chosen per **row**, in proportion to each story's copy, so every block in a row runs to the same depth. Never one column: a headline at 1.60 in wraps to eight lines |
+| Depth | Boxes run to the next row, and the last row runs to the **bottom margin**, with the leading loosened up to 1.45x to land the copy there |
+| Devices | One oversized quote mark or spot-art box per page, drawn as a glyph |
+
+Measured on the real edition: **2 A3 pages, 1,439 words on page 1, 191 on page 2**,
+folios and column rules in place.
+
+**The masthead is blackletter, after The New York Times** - custom there since 1851,
+and closest commercially to **Engravers' Old English BT**, which is Monotype's and
+cannot ship in a redistributable project. Four free faces were rendered side by side
+and the **lighter OFL blackletter, UnifrakturMaguntia**, was chosen: set at 58 pt it
+holds the top of the page without shouting, which suits a brief that asks for quiet
+wit. Pirata One stays in the tree as the heavier fallback; UnifrakturCook's heavy
+capitals against short lowercase read as lumpy; Grenze Gotisch is more modern than
+Old English.
+
+**Engravers' Old English BT is wired in as a drop-in.** It is Bitstream/Monotype's
+face and is deliberately not in this repository - shipping a commercial font without
+a licence is not something this project does. The masthead chain looks for a licensed
+copy first, under the three filenames it is sold as, so buying it is a file drop into
+`src/paperd/render/fonts/` and nothing else. `paperd render` then reports
+`masthead -> EngraversOldEnglishBT` instead of the stand-in.
+
+It is the one ornamental piece of type in the paper: page 1 only, 52 pt, centred,
+sitting on a thin-over-thick rule.
+
+**Fonts.** Publico and WEA are commercial, so each role resolves through a fallback
+chain and reports what it actually used: `serif_body -> NotoSerif`,
+`display -> NotoSerif-Bold` (Playfair Display is not installed, so the display face
+falls through). A licensed build drops the real file in and nothing else changes.
+
+**What it reports rather than fakes.** A box whose copy cannot fit the frame is
+named, not drawn off the page:
+
+```
+Bengal mine explosion HIGHLIGHT needs 22.6 in, frame has 14.7 in
+```
+
+That is the 3,942-word live blog again. Continuing it onto the next page is the
+composer's job, and stage 8 - the measure loop - is what should close the gap.
+
+## Stage 8: measure the column, then correct it
+
+`paperd measure` lays each box's copy out with the same line breaker the renderer
+uses, so fill is **measured** rather than estimated from a word count, and reports
+the band the page is in:
+
+```
+pages=8 worst=82% mean=94% defects=1
+  p1 front      worst= 93% mean= 96% | s1 99%, s2 93%
+  p5 front      worst= 87% mean= 87% short
+```
+
+| Verdict | Meaning |
+|---|---|
+| `ok` | between 92 and 98 percent - the target band |
+| `short` | under 92 - the slot wants more copy or a bigger visual |
+| `defect` | under 85 - the hole is visible, and stage 10 refuses it |
+| `long` | copy spills out of the box: the slot must grow or the copy continues |
+
+The ladder is the spec's: tighten leading on an overrunning box, pull the next
+reservoir paragraph or grow the art on a short one, three passes, then accept the
+closest fit. Rungs that need data this project does not have - reservoir paragraphs,
+a photograph - are **named, not faked**.
+
+**Three defects found by measuring, in order of how much they mattered:**
+
+1. The measurer compared total used height against **one column's** height instead of
+   the whole span, so every box read 400 percent over. Capacity is now span times
+   column height.
+2. Fill alone can never exceed 100 percent, because filling stops at the column
+   bottom - so "overrunning" was invisible. `overflow_pt` now measures the copy that
+   did not fit.
+3. The adjust loop replaced its own report on each pass, wiping the count it had just
+   accumulated. It keeps its own record now, and names what is left after the three
+   passes rather than returning quietly.
+
+**Row-balanced spans.** Giving every story the full eight columns made each one a
+shallow strip and the page ended in a ragged staircase. Spans are now chosen per row
+in proportion to the copy, with a floor of two columns - a one-column story wraps its
+headline to eight lines and reads as a mistake. Every block in a row now ends at the
+same depth, which is what makes a page look composed rather than assembled.
+
+**Vertical justification.** A box used to end where its copy ended, so every page
+finished in white. Now the last row is set to the bottom margin and the leading is
+loosened - up to 1.45x, and no further - so the final line lands on the margin. That
+is what a newspaper does; the alternative is padding the type until it looks wrong.
+
+Measured on the delivered edition, body text ends within **5 to 18 pt** of the bottom
+margin on every page, where it previously left gaps of several hundred points. When
+the copy is far shorter than the frame the gap remains, because loosening the leading
+beyond 1.45x would look padded - that is a content problem, not a layout one.
+
+**Four layout defects the rendered page showed, which no test would have caught:**
+
+1. A template's slots rarely sum to eight columns, so a strip of white ran down the
+   right-hand edge. Rows now widen to the measure - the copy expands into the space,
+   as it does in a real page.
+2. Continuation pages used the *original box's* span, leaving three columns of white.
+   A continuation spans the full measure.
+3. Continuation chunks were cut for the original box's capacity, so each page stopped
+   two-thirds of the way down. They are cut for the page they land on.
+4. A credit glued to the end of a sentence - "...in West Bengal. Photo Credit: Coal
+   Ministry" - survived the anchored image-credit rule, and a bare media id ending
+   in `.jpg` survived inside the copy. Both are stripped now.
+
+**And one real correction to the paper's arithmetic:** `words_per_column_inch` was
+35, inherited from Appendix B - but that figure assumes a 1.83 in column. At this
+paper's 1.19 in measure, an inch of column holds about **14** words. It is now
+derived (`grid.words_per_column_inch()`) rather than copied.
+
+## A real edition
+
+Built from live sources on 18 December 2026:
+
+```
+97 articles -> 93 stories -> 33 placed -> 10 broadsheet pages
+23,922 words, sections front/states/national/opinion/world/sport/technology
+mean column fill 98 percent
+```
+
+**One bug made that possible.** The JSON-LD extraction rung returned the article body
+through a helper capped at 1,000 characters, so every article was cut at about 180
+words - a corpus where no story could be longer than a brief, and the 200-299 word
+band was empty. Removing the cap on the body (keeping it on names and captions) took
+the corpus from 2 usable stories to 79.
+
+**And one arithmetic error.** A box's column-inches counted the copy but not the
+headline, dateline and byline, which occupy the top of *every* column - so boxes ran
+out of room and clipped their last paragraph. Worse, the copy was estimated from a
+word count, which cannot see that live blogs are made of two-line paragraphs that each
+waste the rest of a line. Both are measured now, and the clipping count fell from 49
+boxes to 12.
 
 ## Design decisions
 
