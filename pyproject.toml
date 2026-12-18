@@ -20,6 +20,9 @@ dependencies = [
   "trafilatura>=2.0",
   "readability-lxml>=0.8",
   "pillow>=10.0",
+  # stage 9 draws the page; without it the renderer cannot import, and CI proved it
+  # by failing at collection rather than at render time
+  "reportlab>=4.0",
 ]
 
 keywords = ["newspaper", "rss", "ingest", "news", "pipeline", "pdf"]
@@ -47,6 +50,9 @@ dev = [
   "pytest-asyncio>=0.23",
   "ruff>=0.5",
   "selectolax>=1.0",   # so CI exercises both HTML backends
+  # the tests read the PDF back to check what was actually drawn
+  "pdfplumber>=0.11",
+  "pymupdf>=1.24",
 ]
 
 [project.scripts]
@@ -56,7 +62,9 @@ paperd = "paperd.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-paperd = ["py.typed"]
+# the vendored masthead font travels with the package, or an installed build renders
+# the nameplate in a fallback face and nobody notices until they look
+paperd = ["py.typed", "render/fonts/*.ttf", "render/fonts/*.txt", "render/fonts/*.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
