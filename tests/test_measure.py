@@ -1,0 +1,76 @@
+"""Stage 8: column fill measured with the real line breaker, and the adjust ladder."""
+
+from __future__ import annotations
+
+from paperd.layout.design import load_design
+from paperd.layout.grid import words_per_column_inch
+from paperd.qa.measure import (
+    DEFECT_BELOW, TARGET_LOW, adjust, measure, measure_box,
+)
+
+DESIGN = load_design()
+
+
+def box(text_words: int, ci: float, cols: int = 2, size: int = 18) -> dict:
+    body = " ".join(["word"] * text_words)
+    return {"slot": "s1", "cols": cols, "ci": ci, "size": size, "lines": ["headline"],
+            "text": body, "headline": "headline"}
+
+
+def test_capacity_is_the_whole_span_not_one_column():
+    """The first version compared total height with one column and read 400 percent."""
+    wide = measure_box(box(400, 20, cols=4), DESIGN)
+    assert wide.available_pt == (20 / 4) * 72 * 4, "capacity must be span x column height"
+
+
+def test_a_full_box_measures_near_full():
+    per_ci = words_per_column_inch()
+    # two columns of 10 ci each hold about 2 x 10 x per_ci words
+    m = measure_box(box(int(2 * 10 * per_ci * 0.95), 20, cols=2), DESIGN)
+    assert 0.75 <= m.fill <= 1.05, m.fill
+
+
+def test_a_half_empty_box_is_flagged_as_a_defect():
+    m = measure_box(box(200, 20, cols=2), DESIGN)
+    assert m.fill < DEFECT_BELOW
+    assert m.verdict == "defect"
+
+
+def test_an_overrun_box_reads_long_not_ok():
+    """Fill caps at 100 percent, so overflow is the number that says 'overrunning'."""
+    m = measure_box(box(4000, 20, cols=2), DESIGN)
+    assert m.fill <= 1.01
+    assert m.overflow_pt > 0, "copy that does not fit must be measured as overflow"
+    assert m.verdict == "long"
+
+
+def test_the_page_verdict_takes_the_worst_box():
+    model = {"pages": [{"page": 1, "section": "front",
+                        "boxes": [box(4000, 20, cols=2)]}]}
+    report = measure(model, DESIGN)
+    assert report.pages[0].verdict == "long"
+    assert report.pages[0].boxes[0].overflow_pt > 0
+
+
+def test_the_adjust_loop_tightens_leading_and_says_what_it_cannot_fix():
+    model = {"pages": [{"page": 1, "section": "front",
+                        "boxes": [box(4000, 20, cols=2), box(100, 20, cols=2)]}]}
+    report = adjust(model, DESIGN)
+    assert report.passes >= 1
+    # either it tightened leading, or it reported why it could not
+    assert report.adjustments or report.unactionable
+    assert report.unactionable, "a short box needs copy or art, which it must name"
+
+
+def test_words_per_column_inch_is_derived_from_the_measure():
+    narrow = words_per_column_inch(1.19)
+    wide = words_per_column_inch(1.83)
+    assert 10 <= narrow <= 20, narrow
+    assert wide > narrow, "a wider column holds more words per inch"
+
+
+def test_a_defect_is_reported_by_page():
+    model = {"pages": [{"page": 4, "section": "national",
+                        "boxes": [box(50, 20, cols=2)]}]}
+    report = measure(model, DESIGN)
+    assert report.defects and "p4" in report.defects[0]
