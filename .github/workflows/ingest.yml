@@ -27,14 +27,12 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-          # The window the edition covers. Cluster and export MUST use the same value:
+    env:
+      # The window the edition covers. Cluster and export MUST use the same value:
       # measured on a real run, clustering over 6h while exporting over 48h left
       # 407 of 727 articles with no story_id, which reaches the editorial stage
       # looking like a single-source item. One variable, used by both steps.
-
-    env:
       EXPORT_WINDOW: 48h
-
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -63,6 +61,7 @@ jobs:
         run: |
           paperd ingest --since "${{ github.event.inputs.since || '6h' }}" \
                          --limit "${{ github.event.inputs.limit || '25' }}" --json
+
       - name: Report
         run: |
           paperd stats
@@ -71,12 +70,21 @@ jobs:
       - name: Cluster into stories
         run: |
           paperd cluster --since "$EXPORT_WINDOW" --edition-date "$(date -u +%F)"
+
       - name: Enrich - entities and novelty
         run: paperd enrich --edition-date "$(date -u +%F)"
+
       - name: Editorial - filter, score, allocate
         run: paperd editorial --edition-date "$(date -u +%F)"
+
       - name: Copy desk - clean, style, fit
         run: paperd copydesk --edition-date "$(date -u +%F)"
+
+      - name: Render the edition as PDF
+        run: |
+          paperd layout --edition-date "$(date -u +%F)" --out data/pages.json
+          paperd render --model data/pages.json --out data/edition.pdf
+          paperd measure --model data/pages.json
 
       - name: Export for the editorial stage
         run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
@@ -96,5 +104,7 @@ jobs:
           path: |
             data/paperd.db
             data/edition.jsonl
+            data/pages.json
+            data/edition.pdf
           retention-days: 14
           if-no-files-found: warn
