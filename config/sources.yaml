@@ -260,6 +260,7 @@ sources:
     publisher: The Indian Express
     section: national
     weight: 1.3
+    notes: >-
     notes: unverified from build env (host not reachable here)
 
   - key: indianexpress-explained
@@ -269,7 +270,10 @@ sources:
     publisher: The Indian Express
     section: long_read
     weight: 1.2
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: ndtv-top
     name: NDTV - Top Stories
@@ -287,7 +291,10 @@ sources:
     publisher: Hindustan Times
     section: national
     weight: 1.1
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: mint-news
     name: Mint - News
@@ -305,7 +312,10 @@ sources:
     publisher: Business Standard
     section: business
     weight: 1.1
-    notes: unverified from build env (host not reachable here)
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+      path - it answers in a browser and from a residential connection.
 
   - key: business-standard-todays-paper
     name: Business Standard - Today's Paper
@@ -319,6 +329,8 @@ sources:
       .rss path follows their legacy pattern (the Hindi edition publishes
       /rss/todays-paper.xml). Run `paperd sources verify --source
       business-standard-todays-paper` and switch the extension if it 404s.
+      Production run, 18 Dec: 403 from a datacenter IP, so the path is still
+      unverified - it may be a real feed behind Cloudflare, or absent entirely.
 
   - key: thewire
     name: The Wire
@@ -327,7 +339,10 @@ sources:
     publisher: The Wire
     section: national
     weight: 1.1
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: scroll
     name: Scroll.in
@@ -336,7 +351,10 @@ sources:
     publisher: Scroll.in
     section: national
     weight: 1.1
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: bbc-india
     name: BBC News - India
@@ -345,7 +363,10 @@ sources:
     publisher: BBC News
     section: world
     weight: 1.1
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: guardian-india
     name: The Guardian - India
@@ -354,7 +375,10 @@ sources:
     publisher: The Guardian
     section: world
     weight: 1.0
-    notes: unverified from build env
+    notes: >-
+      URL supplied by the operator, 18 Dec. Production run: 403 from a
+      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
+    notes: unverified from build env (host not reachable here)
 
   - key: yahoo-news
     name: Yahoo News
@@ -1148,7 +1172,7 @@ sources:
     rights: excerpt
     lane: aggregator
     enabled: true
-    notes: "homepage supplied by operator 18 Dec; /feed derived, unverified"
+    notes: "homepage supplied by operator 18 Dec; /feed derived, unverified Production run: 404 at /feed. Coverage comes from the Google News site query."
 
 
   # ------------------------------- Mint section feeds (livemint.com/rss index)
@@ -1271,7 +1295,7 @@ sources:
     rights: excerpt
     lane: verbatim_newsletter
     enabled: true
-    notes: "stck.me newsletter URL supplied by operator 18 Dec; /feed derived, publisher unconfirmed"
+    notes: "stck.me newsletter URL supplied by operator 18 Dec; /feed derived, publisher unconfirmed Production run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query."
 
 
   - key: gnews-site-article-14-com

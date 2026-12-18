@@ -235,7 +235,7 @@ sources:
     name: "Scroll - The India Fix"
     section: national
     weight: 1.2
-    notes: "The India Fix is published on stck.me; /feed derived from the URL supplied, unverified"
+    notes: "The India Fix is published on stck.me; /feed derived from the URL supplied, unverified Production run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query."
 
   - key: prs-india
     url: https://prsindia.org/feed
@@ -243,7 +243,7 @@ sources:
     name: PRS India
     section: parliament
     weight: 1.3
-    notes: "homepage supplied by operator 18 Dec; try /rss if /feed 404s, unverified"
+    notes: "homepage supplied by operator 18 Dec; try /rss if /feed 404s, unverified Production run: 404 at /feed; PRS serves no RSS. Coverage comes from the Google News site query."
 
   - key: guardian-this-is-india
     url: https://www.theguardian.com/world/series/this-is-india/rss
