@@ -29,6 +29,8 @@ class ClusterReport:
     members: int = 0
     singletons: int = 0
     multi_source: int = 0
+    #: stories with two or more INDEPENDENT accounts, not two mastheads on one wire
+    independently_verified: int = 0
     capped: int = 0
     largest: int = 0
     dry_run: bool = False
@@ -36,7 +38,9 @@ class ClusterReport:
 
     def summary(self) -> str:
         return (f"stories={self.stories} members={self.members} singletons={self.singletons} "
-                f"multi-source={self.multi_source} capped={self.capped} largest={self.largest}")
+                f"multi-source={self.multi_source} "
+                f"independently-verified={self.independently_verified} "
+                f"capped={self.capped} largest={self.largest}")
 
 
 def load_views(session: Session, since: dt.datetime | None,
@@ -66,10 +70,27 @@ def load_views(session: Session, since: dt.datetime | None,
     return views
 
 
+def _ensure_independent_column(session) -> None:
+    """Add ``stories.independent`` to a database restored from an earlier run.
+
+    The workflow caches the database between editions, so a column added today is
+    missing from the file tomorrow's run starts with.
+    """
+    from sqlalchemy import text
+
+    try:
+        session.execute(text(
+            "ALTER TABLE stories ADD COLUMN independent INTEGER DEFAULT 0"))
+        session.commit()
+    except Exception:
+        session.rollback()
+
+
 def build(session: Session, *, since: dt.datetime | None = None,
           until: dt.datetime | None = None,
           edition_date: dt.date | None = None, max_members: int = MAX_CLUSTER_MEMBERS,
           dry_run: bool = False) -> ClusterReport:
+    _ensure_independent_column(session)
     if isinstance(edition_date, str):                 # be forgiving at the boundary
         edition_date = dt.date.fromisoformat(edition_date)
     report = ClusterReport(dry_run=dry_run)
@@ -82,6 +103,9 @@ def build(session: Session, *, since: dt.datetime | None = None,
     report.members = sum(len(s.members) for s in stories)
     report.singletons = sum(1 for s in stories if len(s.members) == 1)
     report.multi_source = sum(1 for s in stories if s.corroboration > 1)
+    #: stories where at least two outlets printed DIFFERENT accounts of the event,
+    #: rather than the same wire twice
+    report.independently_verified = sum(1 for s in stories if s.independent > 1)
     report.capped = sum(1 for s in stories if len(s.members) >= max_members)
     report.largest = max((len(s.members) for s in stories), default=0)
     report.examples = [f"{s.corroboration} outlets: {s.headline[:70]}"
@@ -110,6 +134,7 @@ def build(session: Session, *, since: dt.datetime | None = None,
             representative_id=story.representative.id,
             member_count=len(story.members),
             corroboration=story.corroboration,
+            independent=story.independent,
             joined_by=story.joined_by or None,
         )
         session.add(row)

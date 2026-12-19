@@ -302,6 +302,9 @@ class Story(Base):
     )
     member_count: Mapped[int] = mapped_column(Integer, default=1)
     corroboration: Mapped[int] = mapped_column(Integer, default=1)
+    #: distinct independently gathered accounts. Lower than ``corroboration`` when
+    #: outlets are republishing one wire - the two must not be read as the same thing.
+    independent: Mapped[int] = mapped_column(Integer, default=0)
     joined_by: Mapped[str | None] = mapped_column(String(16), default=None)
     #: stage 4: rare-first entity list, and the novelty verdict against the last
     #: seven editions - new | followup | repeat

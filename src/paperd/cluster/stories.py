@@ -166,12 +166,62 @@ def _representative(members: list[ArticleView]) -> ArticleView:
     )[0]
 
 
+#: Two members whose fingerprints are this close carry the same text, whoever printed
+#: it. Three newspapers running one Reuters wire are one account of the event.
+SYNDICATION_HAMMING = 3
+#: The token overlap that means the same thing when there is no fingerprint.
+SYNDICATION_JACCARD = 0.80
+
+
+def _same_text(a: ArticleView, b: ArticleView) -> bool:
+    if a.simhash and b.simhash:
+        return bin(a.simhash ^ b.simhash).count("1") <= SYNDICATION_HAMMING
+    if a.tokens and b.tokens:
+        union = len(a.tokens | b.tokens)
+        return bool(union) and len(a.tokens & b.tokens) / union >= SYNDICATION_JACCARD
+    return False
+
+
+def independent_origins(members: list[ArticleView]) -> int:
+    """How many independently gathered accounts this story rests on.
+
+    Not the same as how many mastheads printed it. A wire story republished by five
+    newspapers is ONE report - counting five would tell the paper an event is better
+    verified than it is. Members are grouped by their text, strongest first, so the
+    count is the number of distinct accounts rather than the number of outlets.
+    """
+    # One account per newsroom: two pieces from the same publisher are the same
+    # newsroom talking twice, not two independent confirmations. Taking each
+    # publisher's strongest piece keeps this count at or below the outlet count.
+    if not members:
+        return 0
+    by_publisher: dict[str, ArticleView] = {}
+    for member in members:
+        if not member.publisher:
+            continue
+        best = by_publisher.get(member.publisher)
+        if best is None or (member.authority, member.word_count) > (best.authority,
+                                                                    best.word_count):
+            by_publisher[member.publisher] = member
+    if not by_publisher:
+        return 1
+    origins: list[ArticleView] = []
+    for member in sorted(by_publisher.values(),
+                         key=lambda a: (-a.authority, -(a.word_count or 0))):
+        if not any(_same_text(member, seen) for seen in origins):
+            origins.append(member)
+    return max(1, len(origins))
+
+
 @dataclass(slots=True)
 class Story:
     members: list[ArticleView]
     representative: ArticleView
     #: how many distinct publishers reported it - the prominence signal
     corroboration: int
+    #: how many independently gathered accounts it rests on - the confidence signal.
+    #: Lower than corroboration when outlets are republishing one wire.
+    independent: int = 0
     #: which similarity test joined it, for the audit trail
     joined_by: str = ""
 
@@ -233,4 +283,6 @@ def _make_story(members: list[ArticleView], reasons: dict[tuple[int, int], str])
             counts[why] = counts.get(why, 0) + 1
         joined = max(counts, key=lambda k: counts[k]) if counts else ""
     return Story(members=members, representative=representative,
-                 corroboration=len(publishers) or 1, joined_by=joined)
+                 corroboration=len(publishers) or 1,
+                 independent=independent_origins(members) or 1,
+                 joined_by=joined)

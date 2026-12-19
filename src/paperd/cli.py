@@ -750,6 +750,8 @@ def cmd_cluster(args: argparse.Namespace) -> int:
         return 0
     print(f"clustered {report.members} articles into {report.stories} stories")
     print(f"  multi-source stories : {report.multi_source}")
+    print(f"  independently verified: {report.independently_verified}"
+          f"  (two or more outlets with DIFFERENT accounts - not one wire reprinted)")
     print(f"  singletons           : {report.singletons}")
     print(f"  largest              : {report.largest} members")
     if report.capped:

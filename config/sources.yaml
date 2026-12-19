@@ -1,36 +1,9 @@
-# The News - source registry for the ingest stage.
-#
-# Every entry becomes a row in `sources` and one adapter run per ingest.
-#   kind: rss | substack | google_news | gdelt | bing
-#   section: the feed's own section, used as a PRIOR by the classifier
-#            (valid values: config/taxonomy.yaml -> sections)
-#   weight: editorial prior, 0.5 (aggregator) .. 1.5 (primary reporting)
-#   enabled: false means "listed, not fetched"
-#
-# `paperd sources verify` fetches every enabled source once and prints
-# http status + item count, so a wrong URL is caught in seconds.
-#
-# NOTE on verification: the entries marked  verified: 2026-12-18  were probed
-# live from the build environment. Anything else is a standard publisher feed
-# path that has NOT been confirmed from here - run `paperd sources verify`
-# once on your machine before trusting it.
-
 version: 1
-
 defaults:
   language: en
   enabled: true
   weight: 1.0
-  # full_text | excerpt | headline_link - what we may do with this source's text.
-  # `excerpt` is the safe default: 120 words plus a link. Set `full_text` only for
-  # a personal-use edition you do not distribute. Enforced at render (stage 6+).
   rights: excerpt
-
-# Which source covers a host this machine cannot reach.
-# A restricted network (egress allowlist, corporate proxy, firewall) refuses
-# these hosts, but Google News indexes all of them, so coverage is complete
-# even though the direct fetch fails. `paperd doctor` reads this map and
-# reports uncovered sources as the only ones worth fixing.
 fallbacks:
   the-signal: gnews-site-thesignal-co
   article-14: gnews-site-article-14-com
@@ -121,1629 +94,1684 @@ fallbacks:
   wsj-markets: gnews-site-wsj
   wsj-opinion: gnews-site-wsj
   wsj-world: gnews-site-wsj
-
 sources:
-  # ---------------------------------------------------------------- The Hindu
-  # Primary reference for the paper's voice and column widths.
-  - key: hindu-national
-    name: The Hindu - National
-    kind: rss
-    url: https://www.thehindu.com/news/national/feeder/default.rss
-    publisher: The Hindu
-    section: national
-    weight: 1.5
-    notes: verified 2026-12-18
-
-  - key: hindu-odisha
-    name: The Hindu - Odisha
-    kind: rss
-    url: https://www.thehindu.com/news/national/odisha/feeder/default.rss
-    publisher: The Hindu
-    section: odisha
-    weight: 1.5
-    notes: verified 2026-12-18
-
-  - key: hindu-other-states
-    name: The Hindu - Other States
-    kind: rss
-    url: https://www.thehindu.com/news/national/other-states/feeder/default.rss
-    publisher: The Hindu
-    section: states
-    weight: 1.3
-    enabled: true
-    notes: >-
-      State-level reporting outside Tamil Nadu - the pool that fills the States
-      and City page. Supplied by the operator 18 Dec; verified live from the build
-      environment: HTTP 200, 60 items.
-
-  - key: hindu-states
-    name: The Hindu - States
-    kind: rss
-    url: https://www.thehindu.com/news/states/feeder/default.rss
-    publisher: The Hindu
-    section: states
-    weight: 1.4
-    notes: verified 2026-12-18
-
-  - key: hindu-international
-    name: The Hindu - International
-    kind: rss
-    url: https://www.thehindu.com/news/international/feeder/default.rss
-    publisher: The Hindu
-    section: world
-    weight: 1.4
-    notes: verified 2026-12-18
-
-  - key: hindu-business
-    name: The Hindu - Business
-    kind: rss
-    url: https://www.thehindu.com/business/feeder/default.rss
-    publisher: The Hindu
-    section: business
-    weight: 1.4
-    notes: verified 2026-12-18
-
-  - key: hindu-markets
-    name: The Hindu - Markets
-    kind: rss
-    url: https://www.thehindu.com/business/markets/feeder/default.rss
-    publisher: The Hindu
-    section: markets
-    weight: 1.3
-    notes: verified 2026-12-18
-
-  - key: hindu-scitech
-    name: The Hindu - Science & Tech
-    kind: rss
-    url: https://www.thehindu.com/sci-tech/feeder/default.rss
-    publisher: The Hindu
-    section: technology
-    weight: 1.4
-    notes: verified 2026-12-18
-
-  - key: hindu-technology
-    name: The Hindu - Technology
-    kind: rss
-    url: https://www.thehindu.com/sci-tech/technology/feeder/default.rss
-    publisher: The Hindu
-    section: technology
-    weight: 1.4
-    notes: verified 2026-12-18
-
-  - key: hindu-sport
-    name: The Hindu - Sport
-    kind: rss
-    url: https://www.thehindu.com/sport/feeder/default.rss
-    publisher: The Hindu
-    section: sport
-    weight: 1.3
-    notes: verified 2026-12-18
-
-  - key: hindu-lead
-    name: The Hindu - Lead articles
-    kind: rss
-    url: https://www.thehindu.com/opinion/lead/?service=rss
-    publisher: The Hindu
-    section: opinion
-    weight: 1.3
-    enabled: true
-    notes: >-
-      Long-form lead opinion - the 900 to 1,400 word essays page 7 runs. Verified
-      live 18 Dec: HTTP 200, 60 items.
-
-  - key: hindu-columns
-    name: The Hindu - Columns
-    kind: rss
-    url: https://www.thehindu.com/opinion/columns/?service=rss
-    publisher: The Hindu
-    section: opinion
-    weight: 1.2
-    enabled: true
-    notes: >-
-      Regular columnists. Verified live 18 Dec: HTTP 200, 60 items.
-
-  - key: hindu-letters
-    name: The Hindu - Letters to the Editor
-    kind: rss
-    url: https://www.thehindu.com/opinion/letters/?service=rss
-    publisher: The Hindu
-    section: opinion
-    weight: 0.8
-    enabled: true
-    notes: >-
-      Letters run 40 to 120 words - brief-slot material for the op-ed page, never
-      a column. Verified live 18 Dec: HTTP 200, 60 items.
-
-  - key: hindu-opinion
-    name: The Hindu - Opinion
-    kind: rss
-    url: https://www.thehindu.com/opinion/feeder/default.rss
-    publisher: The Hindu
-    section: opinion
-    weight: 1.5
-    notes: verified 2026-12-18
-
-  - key: hindu-editorial
-    name: The Hindu - Editorial
-    kind: rss
-    url: https://www.thehindu.com/opinion/editorial/feeder/default.rss
-    publisher: The Hindu
-    section: editorial
-    weight: 1.6
-    notes: verified 2026-12-18 - leader page source
-
-  - key: hindu-entertainment
-    name: The Hindu - Entertainment
-    kind: rss
-    url: https://www.thehindu.com/entertainment/feeder/default.rss
-    publisher: The Hindu
-    section: culture
-    weight: 1.1
-    notes: verified 2026-12-18
-
-  # ------------------------------------------------------ Times of India
-  - key: toi-top
-    name: Times of India - Top Stories
-    kind: rss
-    url: https://timesofindia.indiatimes.com/rssfeedstopstories.cms
-    publisher: The Times of India
-    section: national
-    weight: 1.2
-    notes: verified 2026-12-18
-
-  - key: toi-business
-    name: Times of India - Business
-    kind: rss
-    url: https://timesofindia.indiatimes.com/rssfeeds/1898055.cms
-    publisher: The Times of India
-    section: business
-    weight: 1.1
-    notes: verified 2026-12-18
-
-  # ------------------------------------------- other Indian dailies (verify!)
-  - key: indianexpress-india
-    name: The Indian Express - India
-    kind: rss
-    url: https://indianexpress.com/section/india/feed/
-    publisher: The Indian Express
-    section: national
-    weight: 1.3
-    notes: >-
-    notes: unverified from build env (host not reachable here)
-
-  - key: indianexpress-explained
-    name: The Indian Express - Explained
-    kind: rss
-    url: https://indianexpress.com/section/explained/feed/
-    publisher: The Indian Express
-    section: long_read
-    weight: 1.2
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: ndtv-top
-    name: NDTV - Top Stories
-    kind: rss
-    url: https://feeds.feedburner.com/ndtvnews-top-stories
-    publisher: NDTV
-    section: national
-    weight: 1.1
-    notes: unverified - feedburner blocked from build env
-
-  - key: hindustantimes-india
-    name: Hindustan Times - India
-    kind: rss
-    url: https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml
-    publisher: Hindustan Times
-    section: national
-    weight: 1.1
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: mint-news
-    name: Mint - News
-    kind: rss
-    url: https://www.livemint.com/rss/news
-    publisher: Mint
-    section: business
-    weight: 1.1
-    notes: path published at livemint.com/rss; host unreachable from build env
-
-  - key: business-standard-top
-    name: Business Standard - Top Stories
-    kind: rss
-    url: https://www.business-standard.com/rss/home_page_top_stories.rss
-    publisher: Business Standard
-    section: business
-    weight: 1.1
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-      path - it answers in a browser and from a residential connection.
-
-  - key: business-standard-todays-paper
-    name: Business Standard - Today's Paper
-    kind: rss
-    url: https://www.business-standard.com/rss/todays-paper.rss
-    publisher: Business Standard
-    section: business
-    weight: 1.2
-    notes: >-
-      "Today's Paper" is listed on business-standard.com/rss-feeds/listing; this
-      .rss path follows their legacy pattern (the Hindi edition publishes
-      /rss/todays-paper.xml). Run `paperd sources verify --source
-      business-standard-todays-paper` and switch the extension if it 404s.
-      Production run, 18 Dec: 403 from a datacenter IP, so the path is still
-      unverified - it may be a real feed behind Cloudflare, or absent entirely.
-
-  - key: newslaundry
-    name: Newslaundry
-    kind: rss
-    url: "https://www.newslaundry.com/stories.rss?time-period=last-7-days&exclude-section-ids=15848,15817"
-    publisher: Newslaundry
-    section: national
-    weight: 0.9
-    enabled: true
-    notes: >-
-      Subscriber-funded reporting and media criticism. The query string asks for
-      the last seven days and excludes two section ids (the operator's own
-      filter). Supplied 18 Dec; not verifiable from the build environment, which
-      cannot reach newslaundry.com - confirm with `paperd sources verify`.
-
-  - key: thewire-home
-    name: The Wire - home feed
-    kind: rss
-    url: https://feeds.thewire.in/home.xml
-    publisher: The Wire
-    section: national
-    weight: 1.0
-    enabled: true
-    notes: >-
-      The Wire's home feed on its own feeds host, alongside the existing
-      thewire.in/rss. Supplied 18 Dec; not verifiable from the build environment.
-      The Wire returns 403 to a datacenter IP, so expect the same here from a
-      runner and success from a residential connection.
-
-  - key: thewire
-    name: The Wire
-    kind: rss
-    url: https://thewire.in/rss
-    publisher: The Wire
-    section: national
-    weight: 1.1
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: scroll
-    name: Scroll.in
-    kind: rss
-    url: https://feeds.feedburner.com/ScrollinArticles.rss
-    publisher: Scroll.in
-    section: national
-    weight: 1.1
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: bbc-india
-    name: BBC News - India
-    kind: rss
-    url: https://feeds.bbci.co.uk/news/world/asia/india/rss.xml
-    publisher: BBC News
-    section: world
-    weight: 1.1
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: guardian-india
-    name: The Guardian - India
-    kind: rss
-    url: https://www.theguardian.com/world/india/rss
-    publisher: The Guardian
-    section: world
-    weight: 1.0
-    notes: >-
-      URL supplied by the operator, 18 Dec. Production run: 403 from a
-      datacenter IP, which is Cloudflare rejecting the IP, not a wrong
-    notes: unverified from build env (host not reachable here)
-
-  - key: yahoo-news
-    name: Yahoo News
-    kind: rss
-    url: https://news.yahoo.com/rss/
-    publisher: Yahoo News
-    section: world
-    weight: 0.8
-    notes: returned HTTP 429 from build env; keep weight low
-
-  # ------------------------------------------- The Hindu BusinessLine (THG)
-  # Same CMS as The Hindu, so the feed pattern is /<section>/feeder/default.rss.
-  - key: businessline-home
-    name: The Hindu BusinessLine - Home
-    kind: rss
-    url: https://www.thehindubusinessline.com/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: business
-    weight: 1.4
-    notes: verified against thehindubusinessline.com/rssfeeds (pattern confirmed)
-
-  - key: businessline-economy
-    name: The Hindu BusinessLine - Economy
-    kind: rss
-    url: https://www.thehindubusinessline.com/economy/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: business
-    weight: 1.4
-
-  - key: businessline-markets
-    name: The Hindu BusinessLine - Markets
-    kind: rss
-    url: https://www.thehindubusinessline.com/markets/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: markets
-    weight: 1.3
-
-  - key: businessline-companies
-    name: The Hindu BusinessLine - Companies
-    kind: rss
-    url: https://www.thehindubusinessline.com/companies/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: business
-    weight: 1.3
-
-  - key: businessline-money-banking
-    name: The Hindu BusinessLine - Money & Banking
-    kind: rss
-    url: https://www.thehindubusinessline.com/money-and-banking/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: business
-    weight: 1.2
-
-  - key: businessline-specials
-    name: The Hindu BusinessLine - Specials
-    kind: rss
-    url: https://www.thehindubusinessline.com/specials/feeder/default.rss
-    publisher: The Hindu BusinessLine
-    section: long_read
-    weight: 1.3
-    notes: pattern-derived from the section page you linked; confirm with `sources verify`
-
-  # ------------------------------------------------------------ Mint (Livemint)
-  # Feed list published at livemint.com/rss.
-  - key: mint-markets
-    name: Mint - Markets
-    kind: rss
-    url: https://www.livemint.com/rss/markets
-    publisher: Mint
-    section: markets
-    weight: 1.2
-
-  - key: mint-companies
-    name: Mint - Companies
-    kind: rss
-    url: https://www.livemint.com/rss/companies
-    publisher: Mint
-    section: business
-    weight: 1.1
-
-  - key: mint-economy
-    name: Mint - Economy
-    kind: rss
-    url: https://www.livemint.com/rss/economy
-    publisher: Mint
-    section: business
-    weight: 1.1
-
-  - key: mint-money
-    name: Mint - Money
-    kind: rss
-    url: https://www.livemint.com/rss/money
-    publisher: Mint
-    section: business
-    weight: 1.0
-
-  - key: mint-opinion
-    name: Mint - Opinion
-    kind: rss
-    url: https://www.livemint.com/rss/opinion
-    publisher: Mint
-    section: opinion
-    weight: 1.2
-
-  - key: mint-technology
-    name: Mint - Technology
-    kind: rss
-    url: https://www.livemint.com/rss/technology
-    publisher: Mint
-    section: technology
-    weight: 1.0
-
-  # ------------------------------------- The Economist (premium, dek-only feed)
-  # economist.com/<section>/rss.xml. Feeds carry a headline, a one-line summary
-  # and a link - never the article. Metered paywall, so fetch_body is off: the
-  # page would return a paywall stub, and printing the text needs a licence.
-  - key: economist-leaders
-    name: The Economist - Leaders
-    kind: rss
-    url: https://www.economist.com/leaders/rss.xml
-    publisher: The Economist
-    section: editorial
-    weight: 1.0
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: economist-finance
-    name: The Economist - Finance & Economics
-    kind: rss
-    url: https://www.economist.com/finance-and-economics/rss.xml
-    publisher: The Economist
-    section: business
-    weight: 1.0
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: economist-business
-    name: The Economist - Business
-    kind: rss
-    url: https://www.economist.com/business/rss.xml
-    publisher: The Economist
-    section: business
-    weight: 1.0
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: economist-asia
-    name: The Economist - Asia
-    kind: rss
-    url: https://www.economist.com/asia/rss.xml
-    publisher: The Economist
-    section: world
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: economist-international
-    name: The Economist - International
-    kind: rss
-    url: https://www.economist.com/international/rss.xml
-    publisher: The Economist
-    section: world
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: economist-science
-    name: The Economist - Science & Technology
-    kind: rss
-    url: https://www.economist.com/science-and-technology/rss.xml
-    publisher: The Economist
-    section: science
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  # ------------------------------- Wall Street Journal (premium, dek-only feed)
-  # Current Dow Jones addresses: feeds.content.dowjones.io/public/rss/<NAME>.
-  # The old feeds.a.dj.com/...xml addresses stopped in January 2025 - do not
-  # use them, they still load but serve stale stories.
-  - key: wsj-world
-    name: WSJ - World News
-    kind: rss
-    url: https://feeds.content.dowjones.io/public/rss/RSSWorldNews
-    publisher: The Wall Street Journal
-    section: world
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: wsj-markets
-    name: WSJ - Markets
-    kind: rss
-    url: https://feeds.content.dowjones.io/public/rss/RSSMarketsMain
-    publisher: The Wall Street Journal
-    section: markets
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: wsj-business
-    name: WSJ - US Business
-    kind: rss
-    url: https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness
-    publisher: The Wall Street Journal
-    section: business
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: wsj-opinion
-    name: WSJ - Opinion
-    kind: rss
-    url: https://feeds.content.dowjones.io/public/rss/RSSOpinion
-    publisher: The Wall Street Journal
-    section: opinion
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  # --------------------------------------- Financial Times (premium, dek-only)
-  # Any FT section page + ?format=rss. 25 stories per feed, headline + one line.
-  - key: ft-home
-    name: Financial Times - International homepage
-    kind: rss
-    url: https://www.ft.com/?format=rss
-    publisher: Financial Times
-    section: world
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: ft-world
-    name: Financial Times - World
-    kind: rss
-    url: https://www.ft.com/world?format=rss
-    publisher: Financial Times
-    section: world
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: ft-markets
-    name: Financial Times - Markets
-    kind: rss
-    url: https://www.ft.com/markets?format=rss
-    publisher: Financial Times
-    section: markets
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: ft-companies
-    name: Financial Times - Companies
-    kind: rss
-    url: https://www.ft.com/companies?format=rss
-    publisher: Financial Times
-    section: business
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: ft-global-economy
-    name: Financial Times - Global Economy
-    kind: rss
-    url: https://www.ft.com/global-economy?format=rss
-    publisher: Financial Times
-    section: business
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  - key: ft-opinion
-    name: Financial Times - Opinion
-    kind: rss
-    url: https://www.ft.com/opinion?format=rss
-    publisher: Financial Times
-    section: opinion
-    weight: 0.9
-    rights: headline_link
-    notes: "PREMIUM: headline + dek only. Licence required to print."
-    options:
-      fetch_body: false
-
-  # ------------------------------------------------ aggregators: Google News
-  # `resolve_urls` spends one batchexecute call per item to recover the real
-  # publisher URL (needed for dedupe + attribution). Keep the budget modest.
-  - key: gnews-top
-    name: Google News - India Top
-    kind: google_news
-    url: https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en
-    publisher: Google News
-    section: national
-    weight: 0.9
-    notes: verified 2026-12-18
-    options:
-      resolve_urls: 20
-
-  - key: gnews-odisha
-    name: Google News - Odisha
-    kind: google_news
-    publisher: Google News
-    section: odisha
-    weight: 1.1
-    notes: verified 2026-12-18
-    options:
-      query: Odisha
-      resolve_urls: 15
-
-  - key: gnews-odisha-govt
-    name: Google News - Odisha Government & Assembly
-    kind: google_news
-    publisher: Google News
-    section: odisha
-    weight: 1.0
-    options:
-      query: Odisha government OR Odisha Assembly
-      resolve_urls: 10
-
-  - key: gnews-business
-    name: Google News - Business
-    kind: google_news
-    publisher: Google News
-    section: business
-    weight: 0.9
-    options:
-      topic: BUSINESS
-      resolve_urls: 10
-
-  - key: gnews-technology
-    name: Google News - Technology
-    kind: google_news
-    publisher: Google News
-    section: technology
-    weight: 0.9
-    options:
-      topic: TECHNOLOGY
-      resolve_urls: 10
-
-  - key: gnews-world
-    name: Google News - World
-    kind: google_news
-    publisher: Google News
-    section: world
-    weight: 0.9
-    options:
-      topic: WORLD
-      resolve_urls: 10
-
-  - key: gnews-sport
-    name: Google News - Sport
-    kind: google_news
-    publisher: Google News
-    section: sport
-    weight: 0.8
-    options:
-      topic: SPORTS
-      resolve_urls: 8
-
-  - key: gnews-longread
-    name: Google News - Explained / Analysis
-    kind: google_news
-    publisher: Google News
-    section: long_read
-    weight: 0.9
-    options:
-      query: explained OR analysis India
-      resolve_urls: 8
-
-  # ------------------------------------------------------- aggregators: Bing
-  - key: bing-odisha
-    name: Bing News - Odisha
-    kind: bing
-    url: https://www.bing.com/news/search?q=Odisha&format=RSS
-    publisher: Bing News
-    section: odisha
-    weight: 0.9
-    notes: verified 2026-12-18
-
-  - key: bing-india
-    name: Bing News - India
-    kind: bing
-    url: https://www.bing.com/news/search?q=India&format=RSS
-    publisher: Bing News
-    section: national
-    weight: 0.8
-    notes: verified 2026-12-18
-
-  - key: bing-bhubaneswar
-    name: Bing News - Bhubaneswar
-    kind: bing
-    url: https://www.bing.com/news/search?q=Bhubaneswar&format=RSS
-    publisher: Bing News
-    section: odisha
-    weight: 0.9
-
-  # ------------------------------------------------------ aggregators: GDELT
-  # Breadth layer. GDELT returns url + title only; the pipeline fetches bodies.
-  - key: gdelt-article-list
-    name: GDELT - Global Article List (hourly RSS)
-    kind: rss
-    url: https://data.gdeltproject.org/gdeltv3/gal/feed.rss
-    publisher: GDELT
-    section: world
-    weight: 0.6
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    options: {limit: 60}
-    notes: >-
-      The GDELT Article List: one global, unfiltered, hourly feed of 60 headlines
-      from thousands of outlets, title and link only - no dek, no body, so every
-      item needs a body fetch from the publisher. Its value is breadth: it surfaces
-      outlets we have not configured, which is what the 403 wall denies us. Its
-      cost is noise - a sample carried Bollywood box office, a Nigerian football
-      congratulations and tag pages alongside real world news - hence the low
-      weight and the aggregator lane. Duplicates collapse against the same story
-      arriving from a direct feed.
-
-  - key: gdelt-odisha
-    name: GDELT - Odisha (English)
-    kind: gdelt
-    publisher: GDELT
-    section: odisha
-    weight: 1.0
-    options:
-      query: odisha sourcelang:english
-      maxrecords: 75
-      timespan: 24h
-
-  - key: gdelt-india-policy
-    name: GDELT - India Policy & Parliament
-    kind: gdelt
-    publisher: GDELT
-    section: parliament
-    weight: 0.9
-    options:
-      query: (parliament OR "lok sabha" OR "rajya sabha") sourcecountry:IN
-      maxrecords: 75
-      timespan: 24h
-
-  - key: gdelt-india-economy
-    name: GDELT - India Economy
-    kind: gdelt
-    publisher: GDELT
-    section: business
-    weight: 0.9
-    options:
-      query: ("indian economy" OR rbi OR sensex) sourcelang:english
-      maxrecords: 75
-      timespan: 24h
-
-  # ------------------------------- blocked hosts, recovered via Google News
-  # These publishers' own hosts are unreachable from a restricted network (an
-  # egress allowlist, a corporate proxy, a firewall). news.google.com is not, and
-  # it indexes all of them - so we take their headlines and deks through the
-  # aggregator. `resolve_urls: 0` is deliberate: the publisher page cannot be
-  # fetched anyway, so spending two requests per item to resolve the URL buys
-  # nothing. rights: headline_link, because a headline and a dek is all we have.
-  - key: gnews-site-mint
-    name: Google News - Mint (site query)
-    kind: google_news
-    publisher: Mint
-    section: business
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:livemint.com", resolve_urls: 0}
-
-  - key: gnews-site-businessline
-    name: Google News - BusinessLine (site query)
-    kind: google_news
-    publisher: The Hindu BusinessLine
-    section: business
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:thehindubusinessline.com", resolve_urls: 0}
-
-  - key: gnews-site-business-standard
-    name: Google News - Business Standard (site query)
-    kind: google_news
-    publisher: Business Standard
-    section: business
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:business-standard.com", resolve_urls: 0}
-
-  - key: gnews-site-indian-express
-    name: Google News - Indian Express (site query)
-    kind: google_news
-    publisher: The Indian Express
-    section: national
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:indianexpress.com", resolve_urls: 0}
-
-  - key: gnews-site-hindustan-times
-    name: Google News - Hindustan Times (site query)
-    kind: google_news
-    publisher: Hindustan Times
-    section: national
-    weight: 0.7
-    rights: headline_link
-    options: {query: "site:hindustantimes.com", resolve_urls: 0}
-
-  - key: gnews-site-ndtv
-    name: Google News - NDTV (site query)
-    kind: google_news
-    publisher: NDTV
-    section: national
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:ndtv.com", resolve_urls: 0}
-
-  - key: gnews-site-wire
-    name: Google News - The Wire (site query)
-    kind: google_news
-    publisher: The Wire
-    section: national
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:thewire.in", resolve_urls: 0}
-
-  - key: gnews-site-scroll
-    name: Google News - Scroll.in (site query)
-    kind: google_news
-    publisher: Scroll.in
-    section: national
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:scroll.in", resolve_urls: 0}
-
-  - key: gnews-site-economist
-    name: Google News - The Economist (site query)
-    kind: google_news
-    publisher: The Economist
-    section: world
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:economist.com", resolve_urls: 0}
-
-  - key: gnews-site-ft
-    name: Google News - Financial Times (site query)
-    kind: google_news
-    publisher: Financial Times
-    section: world
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:ft.com", resolve_urls: 0}
-
-  - key: gnews-site-wsj
-    name: Google News - WSJ (site query)
-    kind: google_news
-    publisher: The Wall Street Journal
-    section: world
-    weight: 0.8
-    rights: headline_link
-    options: {query: "site:wsj.com", resolve_urls: 0}
-
-  - key: gnews-site-bbc
-    name: Google News - BBC India (site query)
-    kind: google_news
-    publisher: BBC News
-    section: world
-    weight: 0.7
-    rights: headline_link
-    options: {query: "site:bbc.com India", resolve_urls: 0}
-
-  - key: gnews-site-guardian
-    name: Google News - Guardian India (site query)
-    kind: google_news
-    publisher: The Guardian
-    section: world
-    weight: 0.7
-    rights: headline_link
-    options: {query: "site:theguardian.com India", resolve_urls: 0}
-
-
-  # BBC section feeds supplied by the operator, 18 Dec (English edition)
-  - key: bbc-world
-    name: BBC News - World
-    kind: rss
-    url: https://feeds.bbci.co.uk/news/world/rss.xml
-    publisher: BBC News
-    section: world
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "URL supplied by operator; unverified from this network"
-
-  - key: bbc-sport
-    name: BBC Sport
-    kind: rss
-    url: https://feeds.bbci.co.uk/sport/rss.xml
-    publisher: BBC News
-    section: sport
-    weight: 1.1
-    enabled: true
-    notes: >-
-      Supplied by the operator 18 Dec. Same host as the BBC feeds that already
-      answer on a runner, so this should work there too.
-
-  - key: bbc-business
-    name: BBC News - Business
-    kind: rss
-    url: https://feeds.bbci.co.uk/news/business/rss.xml
-    publisher: BBC News
-    section: business
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "URL supplied by operator; unverified from this network"
-
-  - key: bbc-sport-legacy
-    name: BBC Sport - legacy world edition (retired)
-    kind: rss
-    url: http://newsrss.bbc.co.uk/rss/sportonline_world_edition/front_page/rss.xml
-    publisher: BBC News
-    section: sport
-    weight: 1.0
-    enabled: false
-    notes: >-
-      The older BBC Sport world-edition address, kept but disabled: it answered
-      HTTP 403 when probed on 18 Dec, and BBC retired the newsrss.bbc.co.uk host
-      when it moved to feeds.bbci.co.uk. Enable only if bbc-sport stops working.
-
-  - key: bbc-technology
-    name: BBC News - Technology
-    kind: rss
-    url: https://feeds.bbci.co.uk/news/technology/rss.xml
-    publisher: BBC News
-    section: technology
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "URL supplied by operator; unverified from this network"
-
-
-  # ------------------------------- The Indian Express section feeds
-  # Every section the operator supplied, 18 Dec. Each keeps its own desk so the
-  # classifier has a prior; `indianexpress-india` above already covers /section/india.
-  - key: ie-world
-    name: The Indian Express - World
-    kind: rss
-    url: https://indianexpress.com/section/world/feed/
-    publisher: The Indian Express
-    section: world
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-express-exclusive
-    name: The Indian Express - Express Exclusive
-    kind: rss
-    url: https://indianexpress.com/section/express-exclusive/feed/
-    publisher: The Indian Express
-    section: national
-    weight: 1.3
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-sport
-    name: Indian Express - Sports
-    kind: rss
-    url: https://indianexpress.com/section/sports/feed/
-    publisher: The Indian Express
-    section: sport
-    weight: 1.2
-    enabled: true
-    notes: >-
-      Sport is the desk with no column-ready copy: 0 stories over 250 words in the
-      last run. Supplied by the operator 18 Dec. Expect 403 from a datacenter IP,
-      like every other indianexpress.com feed; answers from a residential one.
-
-  - key: ie-opinion
-    name: The Indian Express - Opinion
-    kind: rss
-    url: https://indianexpress.com/section/opinion/feed/
-    publisher: The Indian Express
-    section: opinion
-    weight: 1.3
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-opinion-technology
-    name: Indian Express - Opinion (Technology)
-    kind: rss
-    url: https://indianexpress.com/section/technology/opinion-technology/feed/
-    publisher: The Indian Express
-    section: opinion
-    weight: 1.1
-    enabled: true
-    notes: >-
-      Technology commentary, which the op-ed page otherwise has no source for.
-      Supplied by the operator 18 Dec. Like every indianexpress.com feed it
-      returns 403 to a datacenter IP and answers from a residential one.
-
-  - key: ie-columns
-    name: The Indian Express - Columns
-    kind: rss
-    url: https://indianexpress.com/section/opinion/columns/feed/
-    publisher: The Indian Express
-    section: opinion
-    weight: 1.3
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-editorials
-    name: The Indian Express - Editorials
-    kind: rss
-    url: https://indianexpress.com/section/opinion/editorials/feed/
-    publisher: The Indian Express
-    section: editorial
-    weight: 1.4
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-40-years-ago
-    name: The Indian Express - 40 Years Ago
-    kind: rss
-    url: https://indianexpress.com/section/opinion/40-years-ago/feed/
-    publisher: The Indian Express
-    section: opinion
-    weight: 1.3
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-business-budget
-    name: The Indian Express - Budget
-    kind: rss
-    url: https://indianexpress.com/section/business/budget/feed/
-    publisher: The Indian Express
-    section: business
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-business-companies
-    name: The Indian Express - Companies
-    kind: rss
-    url: https://indianexpress.com/section/business/companies/feed/
-    publisher: The Indian Express
-    section: business
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-business-economy
-    name: The Indian Express - Economy
-    kind: rss
-    url: https://indianexpress.com/section/business/economy/feed/
-    publisher: The Indian Express
-    section: business
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-climate-change
-    name: The Indian Express - Climate Change
-    kind: rss
-    url: https://indianexpress.com/section/world/climate-change/feed/
-    publisher: The Indian Express
-    section: world
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-explained-global
-    name: The Indian Express - Explained Global
-    kind: rss
-    url: https://indianexpress.com/section/explained/explained-global/feed/
-    publisher: The Indian Express
-    section: long_read
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-upsc-ca
-    name: The Indian Express - UPSC Current Affairs
-    kind: rss
-    url: https://indianexpress.com/section/upsc-current-affairs/feed/
-    publisher: The Indian Express
-    section: education
-    weight: 0.9
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: ie-upsc-essentials
-    name: The Indian Express - UPSC Essentials
-    kind: rss
-    url: https://indianexpress.com/section/upsc-current-affairs/upsc-essentials/feed/
-    publisher: The Indian Express
-    section: education
-    weight: 0.9
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: insight-ne
-    name: InsightNE
-    kind: rss
-    url: https://www.insightnenews.in/feed
-    publisher: InsightNE
-    section: northeast
-    weight: 1.2
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "homepage supplied by operator 18 Dec; /feed derived, unverified Production run: 404 at /feed. Coverage comes from the Google News site query."
-
-
-  # ------------------------------- Mint section feeds (livemint.com/rss index)
-  - key: mint-politics
-    name: Mint - Politics
-    kind: rss
-    url: https://www.livemint.com/rss/politics
-    publisher: Mint
-    section: national
-    weight: 1.1
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-science
-    name: Mint - Science
-    kind: rss
-    url: https://www.livemint.com/rss/science
-    publisher: Mint
-    section: science
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-industry
-    name: Mint - Industry
-    kind: rss
-    url: https://www.livemint.com/rss/industry
-    publisher: Mint
-    section: business
-    weight: 1.1
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-education
-    name: Mint - Education
-    kind: rss
-    url: https://www.livemint.com/rss/education
-    publisher: Mint
-    section: education
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-sports
-    name: Mint - Sports
-    kind: rss
-    url: https://www.livemint.com/rss/sports
-    publisher: Mint
-    section: sport
-    weight: 1.0
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-ai
-    name: Mint - AI
-    kind: rss
-    url: https://www.livemint.com/rss/AI
-    publisher: Mint
-    section: technology
-    weight: 1.1
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-insurance
-    name: Mint - Insurance
-    kind: rss
-    url: https://www.livemint.com/rss/insurance
-    publisher: Mint
-    section: business
-    weight: 0.9
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-budget
-    name: Mint - Budget
-    kind: rss
-    url: https://www.livemint.com/rss/budget
-    publisher: Mint
-    section: business
-    weight: 1.1
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: mint-elections
-    name: Mint - Elections
-    kind: rss
-    url: https://www.livemint.com/rss/elections
-    publisher: Mint
-    section: national
-    weight: 1.1
-    rights: excerpt
-    lane: aggregator
-    enabled: true
-    notes: "section feed supplied by operator 18 Dec; unverified from this network"
-
-
-  - key: common-ground
-    name: Common Ground
-    kind: rss
-    url: https://commonground.stck.me/feed
-    publisher: Common Ground
-    section: national
-    weight: 1.0
-    rights: excerpt
-    lane: verbatim_newsletter
-    enabled: true
-    notes: "stck.me newsletter URL supplied by operator 18 Dec; /feed derived, publisher unconfirmed Production run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query."
-
-
-  - key: gnews-site-article-14-com
-    name: Google News - article-14.com (site query)
-    kind: google_news
-    publisher: article-14.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:article-14.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-bbc-com
-    name: Google News - bbc.com (site query)
-    kind: google_news
-    publisher: bbc.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:bbc.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-commonground-stck-me
-    name: Google News - commonground.stck.me (site query)
-    kind: google_news
-    publisher: commonground.stck.me
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:commonground.stck.me", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-filtercoffee-substack-com
-    name: Google News - filtercoffee.substack.com (site query)
-    kind: google_news
-    publisher: filtercoffee.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:filtercoffee.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-indiafix-stck-me
-    name: Google News - indiafix.stck.me (site query)
-    kind: google_news
-    publisher: indiafix.stck.me
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:indiafix.stck.me", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-indianexpress-com
-    name: Google News - indianexpress.com (site query)
-    kind: google_news
-    publisher: indianexpress.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:indianexpress.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-prsindia-org
-    name: Google News - prsindia.org (site query)
-    kind: google_news
-    publisher: prsindia.org
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:prsindia.org", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-publicpolicy-substack-com
-    name: Google News - publicpolicy.substack.com (site query)
-    kind: google_news
-    publisher: publicpolicy.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:publicpolicy.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-rgupta-substack-com
-    name: Google News - rgupta.substack.com (site query)
-    kind: google_news
-    publisher: rgupta.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:rgupta.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-rohanvenkat-substack-com
-    name: Google News - rohanvenkat.substack.com (site query)
-    kind: google_news
-    publisher: rohanvenkat.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:rohanvenkat.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-scrollnewsletter-substack-com
-    name: Google News - scrollnewsletter.substack.com (site query)
-    kind: google_news
-    publisher: scrollnewsletter.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:scrollnewsletter.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-sharpbyswarajya-substack-com
-    name: Google News - sharpbyswarajya.substack.com (site query)
-    kind: google_news
-    publisher: sharpbyswarajya.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:sharpbyswarajya.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-srajagopalan-substack-com
-    name: Google News - srajagopalan.substack.com (site query)
-    kind: google_news
-    publisher: srajagopalan.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:srajagopalan.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-the-ken-com
-    name: Google News - the-ken.com (site query)
-    kind: google_news
-    publisher: the-ken.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:the-ken.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-tmcarchives-substack-com
-    name: Google News - tmcarchives.substack.com (site query)
-    kind: google_news
-    publisher: tmcarchives.substack.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:tmcarchives.substack.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-weekly-isignal-in
-    name: Google News - weekly.isignal.in (site query)
-    kind: google_news
-    publisher: weekly.isignal.in
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:weekly.isignal.in", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-insightnenews-in
-    name: Google News - www.insightnenews.in (site query)
-    kind: google_news
-    publisher: www.insightnenews.in
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:www.insightnenews.in", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-livemint-com
-    name: Google News - www.livemint.com (site query)
-    kind: google_news
-    publisher: www.livemint.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:www.livemint.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-theguardian-com
-    name: Google News - www.theguardian.com (site query)
-    kind: google_news
-    publisher: www.theguardian.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:www.theguardian.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-theindiacable-com
-    name: Google News - www.theindiacable.com (site query)
-    kind: google_news
-    publisher: www.theindiacable.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:www.theindiacable.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  - key: gnews-site-thequint-com
-    name: Google News - www.thequint.com (site query)
-    kind: google_news
-    publisher: www.thequint.com
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:www.thequint.com", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-
-  - key: gnews-site-thesignal-co
-    name: Google News - thesignal.co (site query)
-    kind: google_news
-    publisher: thesignal.co
-    section: national
-    weight: 0.7
-    rights: headline_link
-    lane: aggregator
-    enabled: true
-    options: {query: "site:thesignal.co", resolve_urls: 0}
-    notes: "generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network"
-
-  # --------------------------------------------------- disabled / needs setup
-  - key: ground-news
-    name: Ground News
-    kind: rss
-    url: null
-    publisher: Ground News
-    section: national
-    weight: 0.8
-    enabled: false
-    deferred: true
-    notes: >-
-      Ground News has no public feed API. Export your saved list / blindspot
-      list as OPML and run `paperd opml import <file> --aggregator ground`.
-
-  - key: feedly
-    name: Feedly (OPML export)
-    kind: rss
-    url: null
-    publisher: Feedly
-    enabled: false
-    deferred: true
-    notes: >-
-      Export boards from Feedly as OPML, then `paperd opml import feeds.opml
-      --aggregator feedly`. Feedly's own API needs an OAuth token, which the
-      ingest deliberately does not store.
-
-  - key: inoreader
-    name: Inoreader (OPML export)
-    kind: rss
-    url: null
-    publisher: Inoreader
-    enabled: false
-    deferred: true
-    notes: >-
-      Preferences -> Folders & tags -> Export as OPML, then
-      `paperd opml import inoreader.opml --aggregator inoreader`.
+- key: hindu-national
+  name: The Hindu - National
+  kind: rss
+  url: https://www.thehindu.com/news/national/feeder/default.rss
+  publisher: The Hindu
+  section: national
+  weight: 1.5
+  notes: verified 2026-12-18
+- key: hindu-odisha
+  name: The Hindu - Odisha
+  kind: rss
+  url: https://www.thehindu.com/news/national/odisha/feeder/default.rss
+  publisher: The Hindu
+  section: odisha
+  weight: 1.5
+  notes: verified 2026-12-18
+- key: hindu-other-states
+  name: The Hindu - Other States
+  kind: rss
+  url: https://www.thehindu.com/news/national/other-states/feeder/default.rss
+  publisher: The Hindu
+  section: states
+  weight: 1.3
+  enabled: true
+  notes: 'State-level reporting outside Tamil Nadu - the pool that fills the States and City page. Supplied
+    by the operator 18 Dec; verified live from the build environment: HTTP 200, 60 items.'
+- key: hindu-states
+  name: The Hindu - States
+  kind: rss
+  url: https://www.thehindu.com/news/states/feeder/default.rss
+  publisher: The Hindu
+  section: states
+  weight: 1.4
+  notes: verified 2026-12-18
+- key: hindu-international
+  name: The Hindu - International
+  kind: rss
+  url: https://www.thehindu.com/news/international/feeder/default.rss
+  publisher: The Hindu
+  section: world
+  weight: 1.4
+  notes: verified 2026-12-18
+- key: hindu-business
+  name: The Hindu - Business
+  kind: rss
+  url: https://www.thehindu.com/business/feeder/default.rss
+  publisher: The Hindu
+  section: business
+  weight: 1.4
+  notes: verified 2026-12-18
+- key: hindu-markets
+  name: The Hindu - Markets
+  kind: rss
+  url: https://www.thehindu.com/business/markets/feeder/default.rss
+  publisher: The Hindu
+  section: markets
+  weight: 1.3
+  notes: verified 2026-12-18
+- key: hindu-scitech
+  name: The Hindu - Science & Tech
+  kind: rss
+  url: https://www.thehindu.com/sci-tech/feeder/default.rss
+  publisher: The Hindu
+  section: technology
+  weight: 1.4
+  notes: verified 2026-12-18
+- key: hindu-technology
+  name: The Hindu - Technology
+  kind: rss
+  url: https://www.thehindu.com/sci-tech/technology/feeder/default.rss
+  publisher: The Hindu
+  section: technology
+  weight: 1.4
+  notes: verified 2026-12-18
+- key: hindu-sport
+  name: The Hindu - Sport
+  kind: rss
+  url: https://www.thehindu.com/sport/feeder/default.rss
+  publisher: The Hindu
+  section: sport
+  weight: 1.3
+  notes: verified 2026-12-18
+- key: hindu-lead
+  name: The Hindu - Lead articles
+  kind: rss
+  url: https://www.thehindu.com/opinion/lead/?service=rss
+  publisher: The Hindu
+  section: opinion
+  weight: 1.3
+  enabled: true
+  notes: 'Long-form lead opinion - the 900 to 1,400 word essays page 7 runs. Verified live 18 Dec: HTTP
+    200, 60 items.'
+- key: hindu-columns
+  name: The Hindu - Columns
+  kind: rss
+  url: https://www.thehindu.com/opinion/columns/?service=rss
+  publisher: The Hindu
+  section: opinion
+  weight: 1.2
+  enabled: true
+  notes: 'Regular columnists. Verified live 18 Dec: HTTP 200, 60 items.'
+- key: hindu-letters
+  name: The Hindu - Letters to the Editor
+  kind: rss
+  url: https://www.thehindu.com/opinion/letters/?service=rss
+  publisher: The Hindu
+  section: opinion
+  weight: 0.8
+  enabled: true
+  notes: 'Letters run 40 to 120 words - brief-slot material for the op-ed page, never a column. Verified
+    live 18 Dec: HTTP 200, 60 items.'
+- key: hindu-opinion
+  name: The Hindu - Opinion
+  kind: rss
+  url: https://www.thehindu.com/opinion/feeder/default.rss
+  publisher: The Hindu
+  section: opinion
+  weight: 1.5
+  notes: verified 2026-12-18
+- key: hindu-editorial
+  name: The Hindu - Editorial
+  kind: rss
+  url: https://www.thehindu.com/opinion/editorial/feeder/default.rss
+  publisher: The Hindu
+  section: editorial
+  weight: 1.6
+  notes: verified 2026-12-18 - leader page source
+- key: hindu-entertainment
+  name: The Hindu - Entertainment
+  kind: rss
+  url: https://www.thehindu.com/entertainment/feeder/default.rss
+  publisher: The Hindu
+  section: culture
+  weight: 1.1
+  notes: verified 2026-12-18
+- key: toi-top
+  name: Times of India - Top Stories
+  kind: rss
+  url: https://timesofindia.indiatimes.com/rssfeedstopstories.cms
+  publisher: The Times of India
+  section: national
+  weight: 1.2
+  notes: verified 2026-12-18
+- key: toi-business
+  name: Times of India - Business
+  kind: rss
+  url: https://timesofindia.indiatimes.com/rssfeeds/1898055.cms
+  publisher: The Times of India
+  section: business
+  weight: 1.1
+  notes: verified 2026-12-18
+- key: indianexpress-india
+  name: The Indian Express - India
+  kind: rss
+  url: https://indianexpress.com/section/india/feed/
+  publisher: The Indian Express
+  section: national
+  weight: 1.3
+  notes: unverified from build env (host not reachable here)
+- key: indianexpress-explained
+  name: The Indian Express - Explained
+  kind: rss
+  url: https://indianexpress.com/section/explained/feed/
+  publisher: The Indian Express
+  section: long_read
+  weight: 1.2
+  notes: unverified from build env (host not reachable here)
+- key: ndtv-top
+  name: NDTV - Top Stories
+  kind: rss
+  url: https://feeds.feedburner.com/ndtvnews-top-stories
+  publisher: NDTV
+  section: national
+  weight: 1.1
+  notes: unverified - feedburner blocked from build env
+- key: hindustantimes-india
+  name: Hindustan Times - India
+  kind: rss
+  url: https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml
+  publisher: Hindustan Times
+  section: national
+  weight: 1.1
+  notes: unverified from build env (host not reachable here)
+- key: mint-news
+  name: Mint - News
+  kind: rss
+  url: https://www.livemint.com/rss/news
+  publisher: Mint
+  section: business
+  weight: 1.1
+  notes: path published at livemint.com/rss; host unreachable from build env
+- key: business-standard-top
+  name: Business Standard - Top Stories
+  kind: rss
+  url: https://www.business-standard.com/rss/home_page_top_stories.rss
+  publisher: Business Standard
+  section: business
+  weight: 1.1
+  notes: 'URL supplied by the operator, 18 Dec. Production run: 403 from a datacenter IP, which is Cloudflare
+    rejecting the IP, not a wrong path - it answers in a browser and from a residential connection.'
+- key: business-standard-todays-paper
+  name: Business Standard - Today's Paper
+  kind: rss
+  url: https://www.business-standard.com/rss/todays-paper.rss
+  publisher: Business Standard
+  section: business
+  weight: 1.2
+  notes: '"Today''s Paper" is listed on business-standard.com/rss-feeds/listing; this .rss path follows
+    their legacy pattern (the Hindi edition publishes /rss/todays-paper.xml). Run `paperd sources verify
+    --source business-standard-todays-paper` and switch the extension if it 404s. Production run, 18 Dec:
+    403 from a datacenter IP, so the path is still unverified - it may be a real feed behind Cloudflare,
+    or absent entirely.'
+- key: newslaundry
+  name: Newslaundry
+  kind: rss
+  url: https://www.newslaundry.com/stories.rss?time-period=last-7-days&exclude-section-ids=15848,15817
+  publisher: Newslaundry
+  section: national
+  weight: 0.9
+  enabled: true
+  notes: Subscriber-funded reporting and media criticism. The query string asks for the last seven days
+    and excludes two section ids (the operator's own filter). Supplied 18 Dec; not verifiable from the
+    build environment, which cannot reach newslaundry.com - confirm with `paperd sources verify`.
+- key: thewire-home
+  name: The Wire - home feed
+  kind: rss
+  url: https://feeds.thewire.in/home.xml
+  publisher: The Wire
+  section: national
+  weight: 1.0
+  enabled: true
+  notes: The Wire's home feed on its own feeds host, alongside the existing thewire.in/rss. Supplied 18
+    Dec; not verifiable from the build environment. The Wire returns 403 to a datacenter IP, so expect
+    the same here from a runner and success from a residential connection.
+- key: thewire
+  name: The Wire
+  kind: rss
+  url: https://thewire.in/rss
+  publisher: The Wire
+  section: national
+  weight: 1.1
+  notes: unverified from build env (host not reachable here)
+- key: scroll
+  name: Scroll.in
+  kind: rss
+  url: https://feeds.feedburner.com/ScrollinArticles.rss
+  publisher: Scroll.in
+  section: national
+  weight: 1.1
+  notes: unverified from build env (host not reachable here)
+- key: bbc-india
+  name: BBC News - India
+  kind: rss
+  url: https://feeds.bbci.co.uk/news/world/asia/india/rss.xml
+  publisher: BBC News
+  section: world
+  weight: 1.1
+  notes: unverified from build env (host not reachable here)
+- key: guardian-india
+  name: The Guardian - India
+  kind: rss
+  url: https://www.theguardian.com/world/india/rss
+  publisher: The Guardian
+  section: world
+  weight: 1.0
+  notes: unverified from build env (host not reachable here)
+- key: yahoo-news
+  name: Yahoo News
+  kind: rss
+  url: https://news.yahoo.com/rss/
+  publisher: Yahoo News
+  section: world
+  weight: 0.8
+  notes: returned HTTP 429 from build env; keep weight low
+- key: businessline-home
+  name: The Hindu BusinessLine - Home
+  kind: rss
+  url: https://www.thehindubusinessline.com/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: business
+  weight: 1.4
+  notes: verified against thehindubusinessline.com/rssfeeds (pattern confirmed)
+- key: businessline-economy
+  name: The Hindu BusinessLine - Economy
+  kind: rss
+  url: https://www.thehindubusinessline.com/economy/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: business
+  weight: 1.4
+- key: businessline-markets
+  name: The Hindu BusinessLine - Markets
+  kind: rss
+  url: https://www.thehindubusinessline.com/markets/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: markets
+  weight: 1.3
+- key: businessline-companies
+  name: The Hindu BusinessLine - Companies
+  kind: rss
+  url: https://www.thehindubusinessline.com/companies/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: business
+  weight: 1.3
+- key: businessline-money-banking
+  name: The Hindu BusinessLine - Money & Banking
+  kind: rss
+  url: https://www.thehindubusinessline.com/money-and-banking/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: business
+  weight: 1.2
+- key: businessline-specials
+  name: The Hindu BusinessLine - Specials
+  kind: rss
+  url: https://www.thehindubusinessline.com/specials/feeder/default.rss
+  publisher: The Hindu BusinessLine
+  section: long_read
+  weight: 1.3
+  notes: pattern-derived from the section page you linked; confirm with `sources verify`
+- key: mint-markets
+  name: Mint - Markets
+  kind: rss
+  url: https://www.livemint.com/rss/markets
+  publisher: Mint
+  section: markets
+  weight: 1.2
+- key: mint-companies
+  name: Mint - Companies
+  kind: rss
+  url: https://www.livemint.com/rss/companies
+  publisher: Mint
+  section: business
+  weight: 1.1
+- key: mint-economy
+  name: Mint - Economy
+  kind: rss
+  url: https://www.livemint.com/rss/economy
+  publisher: Mint
+  section: business
+  weight: 1.1
+- key: mint-money
+  name: Mint - Money
+  kind: rss
+  url: https://www.livemint.com/rss/money
+  publisher: Mint
+  section: business
+  weight: 1.0
+- key: mint-opinion
+  name: Mint - Opinion
+  kind: rss
+  url: https://www.livemint.com/rss/opinion
+  publisher: Mint
+  section: opinion
+  weight: 1.2
+- key: mint-technology
+  name: Mint - Technology
+  kind: rss
+  url: https://www.livemint.com/rss/technology
+  publisher: Mint
+  section: technology
+  weight: 1.0
+- key: economist-leaders
+  name: The Economist - Leaders
+  kind: rss
+  url: https://www.economist.com/leaders/rss.xml
+  publisher: The Economist
+  section: editorial
+  weight: 1.0
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: economist-finance
+  name: The Economist - Finance & Economics
+  kind: rss
+  url: https://www.economist.com/finance-and-economics/rss.xml
+  publisher: The Economist
+  section: business
+  weight: 1.0
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: economist-business
+  name: The Economist - Business
+  kind: rss
+  url: https://www.economist.com/business/rss.xml
+  publisher: The Economist
+  section: business
+  weight: 1.0
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: economist-asia
+  name: The Economist - Asia
+  kind: rss
+  url: https://www.economist.com/asia/rss.xml
+  publisher: The Economist
+  section: world
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: economist-international
+  name: The Economist - International
+  kind: rss
+  url: https://www.economist.com/international/rss.xml
+  publisher: The Economist
+  section: world
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: economist-science
+  name: The Economist - Science & Technology
+  kind: rss
+  url: https://www.economist.com/science-and-technology/rss.xml
+  publisher: The Economist
+  section: science
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: wsj-world
+  name: WSJ - World News
+  kind: rss
+  url: https://feeds.content.dowjones.io/public/rss/RSSWorldNews
+  publisher: The Wall Street Journal
+  section: world
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: wsj-markets
+  name: WSJ - Markets
+  kind: rss
+  url: https://feeds.content.dowjones.io/public/rss/RSSMarketsMain
+  publisher: The Wall Street Journal
+  section: markets
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: wsj-business
+  name: WSJ - US Business
+  kind: rss
+  url: https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness
+  publisher: The Wall Street Journal
+  section: business
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: wsj-opinion
+  name: WSJ - Opinion
+  kind: rss
+  url: https://feeds.content.dowjones.io/public/rss/RSSOpinion
+  publisher: The Wall Street Journal
+  section: opinion
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-home
+  name: Financial Times - International homepage
+  kind: rss
+  url: https://www.ft.com/?format=rss
+  publisher: Financial Times
+  section: world
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-world
+  name: Financial Times - World
+  kind: rss
+  url: https://www.ft.com/world?format=rss
+  publisher: Financial Times
+  section: world
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-markets
+  name: Financial Times - Markets
+  kind: rss
+  url: https://www.ft.com/markets?format=rss
+  publisher: Financial Times
+  section: markets
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-companies
+  name: Financial Times - Companies
+  kind: rss
+  url: https://www.ft.com/companies?format=rss
+  publisher: Financial Times
+  section: business
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-global-economy
+  name: Financial Times - Global Economy
+  kind: rss
+  url: https://www.ft.com/global-economy?format=rss
+  publisher: Financial Times
+  section: business
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: ft-opinion
+  name: Financial Times - Opinion
+  kind: rss
+  url: https://www.ft.com/opinion?format=rss
+  publisher: Financial Times
+  section: opinion
+  weight: 0.9
+  rights: headline_link
+  notes: 'PREMIUM: headline + dek only. Licence required to print.'
+  options:
+    fetch_body: false
+- key: gnews-top
+  name: Google News - India Top
+  kind: google_news
+  url: https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Google News
+  section: national
+  weight: 0.9
+  notes: verified 2026-12-18
+  options:
+    resolve_urls: 20
+- key: gnews-odisha
+  name: Google News - Odisha
+  kind: google_news
+  publisher: Google News
+  section: odisha
+  weight: 1.1
+  notes: verified 2026-12-18
+  options:
+    query: Odisha
+    resolve_urls: 15
+- key: gnews-odisha-govt
+  name: Google News - Odisha Government & Assembly
+  kind: google_news
+  publisher: Google News
+  section: odisha
+  weight: 1.0
+  options:
+    query: Odisha government OR Odisha Assembly
+    resolve_urls: 10
+- key: gnews-business
+  name: Google News - Business
+  kind: google_news
+  publisher: Google News
+  section: business
+  weight: 0.9
+  options:
+    topic: BUSINESS
+    resolve_urls: 10
+- key: gnews-technology
+  name: Google News - Technology
+  kind: google_news
+  publisher: Google News
+  section: technology
+  weight: 0.9
+  options:
+    topic: TECHNOLOGY
+    resolve_urls: 10
+- key: gnews-world
+  name: Google News - World
+  kind: google_news
+  publisher: Google News
+  section: world
+  weight: 0.9
+  options:
+    topic: WORLD
+    resolve_urls: 10
+- key: gnews-sport
+  name: Google News - Sport
+  kind: google_news
+  publisher: Google News
+  section: sport
+  weight: 0.8
+  options:
+    topic: SPORTS
+    resolve_urls: 8
+- key: gnews-longread
+  name: Google News - Explained / Analysis
+  kind: google_news
+  publisher: Google News
+  section: long_read
+  weight: 0.9
+  options:
+    query: explained OR analysis India
+    resolve_urls: 8
+- key: bing-odisha
+  name: Bing News - Odisha
+  kind: bing
+  url: https://www.bing.com/news/search?q=Odisha&format=RSS
+  publisher: Bing News
+  section: odisha
+  weight: 0.9
+  notes: verified 2026-12-18
+- key: bing-india
+  name: Bing News - India
+  kind: bing
+  url: https://www.bing.com/news/search?q=India&format=RSS
+  publisher: Bing News
+  section: national
+  weight: 0.8
+  notes: verified 2026-12-18
+- key: bing-bhubaneswar
+  name: Bing News - Bhubaneswar
+  kind: bing
+  url: https://www.bing.com/news/search?q=Bhubaneswar&format=RSS
+  publisher: Bing News
+  section: odisha
+  weight: 0.9
+- key: gdelt-article-list
+  name: GDELT - Global Article List (hourly RSS)
+  kind: rss
+  url: https://data.gdeltproject.org/gdeltv3/gal/feed.rss
+  publisher: GDELT
+  section: world
+  weight: 0.6
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  options:
+    limit: 60
+  notes: 'The GDELT Article List: one global, unfiltered, hourly feed of 60 headlines from thousands of
+    outlets, title and link only - no dek, no body, so every item needs a body fetch from the publisher.
+    Its value is breadth: it surfaces outlets we have not configured, which is what the 403 wall denies
+    us. Its cost is noise - a sample carried Bollywood box office, a Nigerian football congratulations
+    and tag pages alongside real world news - hence the low weight and the aggregator lane. Duplicates
+    collapse against the same story arriving from a direct feed.'
+- key: gdelt-odisha
+  name: GDELT - Odisha (English)
+  kind: gdelt
+  publisher: GDELT
+  section: odisha
+  weight: 1.0
+  options:
+    query: odisha sourcelang:english
+    maxrecords: 75
+    timespan: 24h
+- key: gdelt-india-policy
+  name: GDELT - India Policy & Parliament
+  kind: gdelt
+  publisher: GDELT
+  section: parliament
+  weight: 0.9
+  options:
+    query: (parliament OR "lok sabha" OR "rajya sabha") sourcecountry:IN
+    maxrecords: 75
+    timespan: 24h
+- key: gdelt-india-economy
+  name: GDELT - India Economy
+  kind: gdelt
+  publisher: GDELT
+  section: business
+  weight: 0.9
+  options:
+    query: ("indian economy" OR rbi OR sensex) sourcelang:english
+    maxrecords: 75
+    timespan: 24h
+- key: gnews-site-mint
+  name: Google News - Mint (site query)
+  kind: google_news
+  publisher: Mint
+  section: business
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:livemint.com
+    resolve_urls: 0
+- key: gnews-site-businessline
+  name: Google News - BusinessLine (site query)
+  kind: google_news
+  publisher: The Hindu BusinessLine
+  section: business
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:thehindubusinessline.com
+    resolve_urls: 0
+- key: gnews-site-business-standard
+  name: Google News - Business Standard (site query)
+  kind: google_news
+  publisher: Business Standard
+  section: business
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:business-standard.com
+    resolve_urls: 0
+- key: gnews-site-indian-express
+  name: Google News - Indian Express (site query)
+  kind: google_news
+  publisher: The Indian Express
+  section: national
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:indianexpress.com
+    resolve_urls: 0
+- key: gnews-site-hindustan-times
+  name: Google News - Hindustan Times (site query)
+  kind: google_news
+  publisher: Hindustan Times
+  section: national
+  weight: 0.7
+  rights: headline_link
+  options:
+    query: site:hindustantimes.com
+    resolve_urls: 0
+- key: gnews-site-ndtv
+  name: Google News - NDTV (site query)
+  kind: google_news
+  publisher: NDTV
+  section: national
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:ndtv.com
+    resolve_urls: 0
+- key: gnews-site-wire
+  name: Google News - The Wire (site query)
+  kind: google_news
+  publisher: The Wire
+  section: national
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:thewire.in
+    resolve_urls: 0
+- key: gnews-site-scroll
+  name: Google News - Scroll.in (site query)
+  kind: google_news
+  publisher: Scroll.in
+  section: national
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:scroll.in
+    resolve_urls: 0
+- key: gnews-site-economist
+  name: Google News - The Economist (site query)
+  kind: google_news
+  publisher: The Economist
+  section: world
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:economist.com
+    resolve_urls: 0
+- key: gnews-site-ft
+  name: Google News - Financial Times (site query)
+  kind: google_news
+  publisher: Financial Times
+  section: world
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:ft.com
+    resolve_urls: 0
+- key: gnews-site-wsj
+  name: Google News - WSJ (site query)
+  kind: google_news
+  publisher: The Wall Street Journal
+  section: world
+  weight: 0.8
+  rights: headline_link
+  options:
+    query: site:wsj.com
+    resolve_urls: 0
+- key: gnews-site-bbc
+  name: Google News - BBC India (site query)
+  kind: google_news
+  publisher: BBC News
+  section: world
+  weight: 0.7
+  rights: headline_link
+  options:
+    query: site:bbc.com India
+    resolve_urls: 0
+- key: gnews-site-guardian
+  name: Google News - Guardian India (site query)
+  kind: google_news
+  publisher: The Guardian
+  section: world
+  weight: 0.7
+  rights: headline_link
+  options:
+    query: site:theguardian.com India
+    resolve_urls: 0
+- key: bbc-world
+  name: BBC News - World
+  kind: rss
+  url: https://feeds.bbci.co.uk/news/world/rss.xml
+  publisher: BBC News
+  section: world
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: URL supplied by operator; unverified from this network
+- key: bbc-sport
+  name: BBC Sport
+  kind: rss
+  url: https://feeds.bbci.co.uk/sport/rss.xml
+  publisher: BBC News
+  section: sport
+  weight: 1.1
+  enabled: true
+  notes: Supplied by the operator 18 Dec. Same host as the BBC feeds that already answer on a runner,
+    so this should work there too.
+- key: bbc-business
+  name: BBC News - Business
+  kind: rss
+  url: https://feeds.bbci.co.uk/news/business/rss.xml
+  publisher: BBC News
+  section: business
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: URL supplied by operator; unverified from this network
+- key: bbc-sport-legacy
+  name: BBC Sport - legacy world edition (retired)
+  kind: rss
+  url: http://newsrss.bbc.co.uk/rss/sportonline_world_edition/front_page/rss.xml
+  publisher: BBC News
+  section: sport
+  weight: 1.0
+  enabled: false
+  notes: 'The older BBC Sport world-edition address, kept but disabled: it answered HTTP 403 when probed
+    on 18 Dec, and BBC retired the newsrss.bbc.co.uk host when it moved to feeds.bbci.co.uk. Enable only
+    if bbc-sport stops working.'
+- key: bbc-technology
+  name: BBC News - Technology
+  kind: rss
+  url: https://feeds.bbci.co.uk/news/technology/rss.xml
+  publisher: BBC News
+  section: technology
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: URL supplied by operator; unverified from this network
+- key: ie-world
+  name: The Indian Express - World
+  kind: rss
+  url: https://indianexpress.com/section/world/feed/
+  publisher: The Indian Express
+  section: world
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-express-exclusive
+  name: The Indian Express - Express Exclusive
+  kind: rss
+  url: https://indianexpress.com/section/express-exclusive/feed/
+  publisher: The Indian Express
+  section: national
+  weight: 1.3
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-sport
+  name: Indian Express - Sports
+  kind: rss
+  url: https://indianexpress.com/section/sports/feed/
+  publisher: The Indian Express
+  section: sport
+  weight: 1.2
+  enabled: true
+  notes: 'Sport is the desk with no column-ready copy: 0 stories over 250 words in the last run. Supplied
+    by the operator 18 Dec. Expect 403 from a datacenter IP, like every other indianexpress.com feed;
+    answers from a residential one.'
+- key: ie-opinion
+  name: The Indian Express - Opinion
+  kind: rss
+  url: https://indianexpress.com/section/opinion/feed/
+  publisher: The Indian Express
+  section: opinion
+  weight: 1.3
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-opinion-technology
+  name: Indian Express - Opinion (Technology)
+  kind: rss
+  url: https://indianexpress.com/section/technology/opinion-technology/feed/
+  publisher: The Indian Express
+  section: opinion
+  weight: 1.1
+  enabled: true
+  notes: Technology commentary, which the op-ed page otherwise has no source for. Supplied by the operator
+    18 Dec. Like every indianexpress.com feed it returns 403 to a datacenter IP and answers from a residential
+    one.
+- key: ie-columns
+  name: The Indian Express - Columns
+  kind: rss
+  url: https://indianexpress.com/section/opinion/columns/feed/
+  publisher: The Indian Express
+  section: opinion
+  weight: 1.3
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-editorials
+  name: The Indian Express - Editorials
+  kind: rss
+  url: https://indianexpress.com/section/opinion/editorials/feed/
+  publisher: The Indian Express
+  section: editorial
+  weight: 1.4
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-40-years-ago
+  name: The Indian Express - 40 Years Ago
+  kind: rss
+  url: https://indianexpress.com/section/opinion/40-years-ago/feed/
+  publisher: The Indian Express
+  section: opinion
+  weight: 1.3
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-business-budget
+  name: The Indian Express - Budget
+  kind: rss
+  url: https://indianexpress.com/section/business/budget/feed/
+  publisher: The Indian Express
+  section: business
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-business-companies
+  name: The Indian Express - Companies
+  kind: rss
+  url: https://indianexpress.com/section/business/companies/feed/
+  publisher: The Indian Express
+  section: business
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-business-economy
+  name: The Indian Express - Economy
+  kind: rss
+  url: https://indianexpress.com/section/business/economy/feed/
+  publisher: The Indian Express
+  section: business
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-climate-change
+  name: The Indian Express - Climate Change
+  kind: rss
+  url: https://indianexpress.com/section/world/climate-change/feed/
+  publisher: The Indian Express
+  section: world
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-explained-global
+  name: The Indian Express - Explained Global
+  kind: rss
+  url: https://indianexpress.com/section/explained/explained-global/feed/
+  publisher: The Indian Express
+  section: long_read
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-upsc-ca
+  name: The Indian Express - UPSC Current Affairs
+  kind: rss
+  url: https://indianexpress.com/section/upsc-current-affairs/feed/
+  publisher: The Indian Express
+  section: education
+  weight: 0.9
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: ie-upsc-essentials
+  name: The Indian Express - UPSC Essentials
+  kind: rss
+  url: https://indianexpress.com/section/upsc-current-affairs/upsc-essentials/feed/
+  publisher: The Indian Express
+  section: education
+  weight: 0.9
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: insight-ne
+  name: InsightNE
+  kind: rss
+  url: https://www.insightnenews.in/feed
+  publisher: InsightNE
+  section: northeast
+  weight: 1.2
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: 'homepage supplied by operator 18 Dec; /feed derived, unverified Production run: 404 at /feed.
+    Coverage comes from the Google News site query.'
+- key: mint-politics
+  name: Mint - Politics
+  kind: rss
+  url: https://www.livemint.com/rss/politics
+  publisher: Mint
+  section: national
+  weight: 1.1
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-science
+  name: Mint - Science
+  kind: rss
+  url: https://www.livemint.com/rss/science
+  publisher: Mint
+  section: science
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-industry
+  name: Mint - Industry
+  kind: rss
+  url: https://www.livemint.com/rss/industry
+  publisher: Mint
+  section: business
+  weight: 1.1
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-education
+  name: Mint - Education
+  kind: rss
+  url: https://www.livemint.com/rss/education
+  publisher: Mint
+  section: education
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-sports
+  name: Mint - Sports
+  kind: rss
+  url: https://www.livemint.com/rss/sports
+  publisher: Mint
+  section: sport
+  weight: 1.0
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-ai
+  name: Mint - AI
+  kind: rss
+  url: https://www.livemint.com/rss/AI
+  publisher: Mint
+  section: technology
+  weight: 1.1
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-insurance
+  name: Mint - Insurance
+  kind: rss
+  url: https://www.livemint.com/rss/insurance
+  publisher: Mint
+  section: business
+  weight: 0.9
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-budget
+  name: Mint - Budget
+  kind: rss
+  url: https://www.livemint.com/rss/budget
+  publisher: Mint
+  section: business
+  weight: 1.1
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: mint-elections
+  name: Mint - Elections
+  kind: rss
+  url: https://www.livemint.com/rss/elections
+  publisher: Mint
+  section: national
+  weight: 1.1
+  rights: excerpt
+  lane: aggregator
+  enabled: true
+  notes: section feed supplied by operator 18 Dec; unverified from this network
+- key: common-ground
+  name: Common Ground
+  kind: rss
+  url: https://commonground.stck.me/feed
+  publisher: Common Ground
+  section: national
+  weight: 1.0
+  rights: excerpt
+  lane: verbatim_newsletter
+  enabled: true
+  notes: 'stck.me newsletter URL supplied by operator 18 Dec; /feed derived, publisher unconfirmed Production
+    run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query.'
+- key: gnews-site-article-14-com
+  name: Google News - article-14.com (site query)
+  kind: google_news
+  publisher: article-14.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:article-14.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-bbc-com
+  name: Google News - bbc.com (site query)
+  kind: google_news
+  publisher: bbc.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:bbc.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-commonground-stck-me
+  name: Google News - commonground.stck.me (site query)
+  kind: google_news
+  publisher: commonground.stck.me
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:commonground.stck.me
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-filtercoffee-substack-com
+  name: Google News - filtercoffee.substack.com (site query)
+  kind: google_news
+  publisher: filtercoffee.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:filtercoffee.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-indiafix-stck-me
+  name: Google News - indiafix.stck.me (site query)
+  kind: google_news
+  publisher: indiafix.stck.me
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:indiafix.stck.me
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-indianexpress-com
+  name: Google News - indianexpress.com (site query)
+  kind: google_news
+  publisher: indianexpress.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:indianexpress.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-prsindia-org
+  name: Google News - prsindia.org (site query)
+  kind: google_news
+  publisher: prsindia.org
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:prsindia.org
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-publicpolicy-substack-com
+  name: Google News - publicpolicy.substack.com (site query)
+  kind: google_news
+  publisher: publicpolicy.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:publicpolicy.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-rgupta-substack-com
+  name: Google News - rgupta.substack.com (site query)
+  kind: google_news
+  publisher: rgupta.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:rgupta.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-rohanvenkat-substack-com
+  name: Google News - rohanvenkat.substack.com (site query)
+  kind: google_news
+  publisher: rohanvenkat.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:rohanvenkat.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-scrollnewsletter-substack-com
+  name: Google News - scrollnewsletter.substack.com (site query)
+  kind: google_news
+  publisher: scrollnewsletter.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:scrollnewsletter.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-sharpbyswarajya-substack-com
+  name: Google News - sharpbyswarajya.substack.com (site query)
+  kind: google_news
+  publisher: sharpbyswarajya.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:sharpbyswarajya.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-srajagopalan-substack-com
+  name: Google News - srajagopalan.substack.com (site query)
+  kind: google_news
+  publisher: srajagopalan.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:srajagopalan.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-the-ken-com
+  name: Google News - the-ken.com (site query)
+  kind: google_news
+  publisher: the-ken.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:the-ken.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-tmcarchives-substack-com
+  name: Google News - tmcarchives.substack.com (site query)
+  kind: google_news
+  publisher: tmcarchives.substack.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:tmcarchives.substack.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-weekly-isignal-in
+  name: Google News - weekly.isignal.in (site query)
+  kind: google_news
+  publisher: weekly.isignal.in
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:weekly.isignal.in
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-insightnenews-in
+  name: Google News - www.insightnenews.in (site query)
+  kind: google_news
+  publisher: www.insightnenews.in
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:www.insightnenews.in
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-livemint-com
+  name: Google News - www.livemint.com (site query)
+  kind: google_news
+  publisher: www.livemint.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:www.livemint.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-theguardian-com
+  name: Google News - www.theguardian.com (site query)
+  kind: google_news
+  publisher: www.theguardian.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:www.theguardian.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-theindiacable-com
+  name: Google News - www.theindiacable.com (site query)
+  kind: google_news
+  publisher: www.theindiacable.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:www.theindiacable.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-thequint-com
+  name: Google News - www.thequint.com (site query)
+  kind: google_news
+  publisher: www.thequint.com
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:www.thequint.com
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: gnews-site-thesignal-co
+  name: Google News - thesignal.co (site query)
+  kind: google_news
+  publisher: thesignal.co
+  section: national
+  weight: 0.7
+  rights: headline_link
+  lane: aggregator
+  enabled: true
+  options:
+    query: site:thesignal.co
+    resolve_urls: 0
+  notes: 'generated by `paperd doctor --write-fallbacks`: the direct host is unreachable from this network'
+- key: ground-news
+  name: Ground News
+  kind: rss
+  url: null
+  publisher: Ground News
+  section: national
+  weight: 0.8
+  enabled: false
+  deferred: true
+  notes: Ground News has no public feed API. Export your saved list / blindspot list as OPML and run `paperd
+    opml import <file> --aggregator ground`.
+- key: feedly
+  name: Feedly (OPML export)
+  kind: rss
+  url: null
+  publisher: Feedly
+  enabled: false
+  deferred: true
+  notes: Export boards from Feedly as OPML, then `paperd opml import feeds.opml --aggregator feedly`.
+    Feedly's own API needs an OAuth token, which the ingest deliberately does not store.
+- key: inoreader
+  name: Inoreader (OPML export)
+  kind: rss
+  url: null
+  publisher: Inoreader
+  enabled: false
+  deferred: true
+  notes: Preferences -> Folders & tags -> Export as OPML, then `paperd opml import inoreader.opml --aggregator
+    inoreader`.
+- key: reuters-world
+  name: Reuters - World
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Areuters.com/world&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Reuters
+  section: world
+  weight: 0.92
+  notes: verified 2026-12-20 via Google News (Reuters retired public RSS in 2020); 100 items
+  options:
+    resolve_urls: 20
+- key: ap-world
+  name: Associated Press - World
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aapnews.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Associated Press
+  section: world
+  weight: 0.92
+  notes: verified 2026-12-20 via Google News; 100 items, source=AP
+  options:
+    resolve_urls: 20
+- key: afp-world
+  name: AFP - World
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aafp.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: AFP
+  section: world
+  weight: 0.9
+  notes: verified 2026-12-20 via Google News; 100 items
+  options:
+    resolve_urls: 20
+- key: dw-world
+  name: Deutsche Welle
+  kind: rss
+  url: https://rss.dw.com/rdf/rss-en-all
+  publisher: Deutsche Welle
+  section: world
+  weight: 0.85
+  notes: verified 2026-12-20, live items dated 2026-12-19
+- key: boom-factcheck
+  name: BOOM FactCheck
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aboomlive.in&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: BOOM
+  section: fact_check
+  weight: 0.85
+  notes: verified 2026-12-20 via Google News; the site's own /rss has had no item since 2022-10
+  options:
+    resolve_urls: 20
+- key: altnews-factcheck
+  name: Alt News
+  kind: rss
+  url: https://www.altnews.in/feed/
+  publisher: Alt News
+  section: fact_check
+  weight: 0.85
+  notes: verified 2026-12-20, live items dated 2026-11-27
+- key: factly-factcheck
+  name: Factly
+  kind: rss
+  url: https://factly.in/feed/
+  publisher: Factly
+  section: fact_check
+  weight: 0.85
+  notes: verified 2026-12-20, live items dated 2026-11-27
+- key: thenewsminute-states
+  name: The News Minute
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Athenewsminute.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: The News Minute
+  section: states
+  weight: 0.78
+  notes: verified 2026-12-20 via Google News; stories.rss returns an empty feed
+  options:
+    resolve_urls: 20
+- key: pari-rural
+  name: People's Archive of Rural India
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aruralindiaonline.org&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: PARI
+  section: states
+  weight: 0.8
+  notes: verified 2026-12-20 via Google News; /en/feed/ and /en/rss/ are 404
+  options:
+    resolve_urls: 20
+- key: mongabay-india
+  name: Mongabay India
+  kind: rss
+  url: https://india.mongabay.com/feed/
+  publisher: Mongabay India
+  section: science
+  weight: 0.8
+  notes: verified 2026-12-20, live items dated 2026-11-27
+- key: downtoearth-env
+  name: Down To Earth
+  kind: rss
+  url: https://www.downtoearth.org.in/stories.rss
+  publisher: Down To Earth
+  section: science
+  weight: 0.8
+  notes: verified 2026-12-20, live items dated 2026-12-16
+- key: pti-national
+  name: Press Trust of India
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aptinews.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Press Trust of India
+  section: national
+  weight: 0.95
+  notes: verified 2026-12-20 via Google News; 100 items, source=PTI
+  options:
+    resolve_urls: 20
+- key: uni-national
+  name: United News of India
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Auniindia.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: United News of India
+  section: national
+  weight: 0.88
+  notes: verified 2026-12-20 via Google News; 100 items, source=UNI
+  options:
+    resolve_urls: 20
+- key: ani-national
+  name: ANI
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aaninews.in&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: ANI
+  section: national
+  weight: 0.88
+  notes: verified 2026-12-20 via Google News; 100 items, source=ANI News
+  options:
+    resolve_urls: 20
+- key: federal-national
+  name: The Federal
+  kind: rss
+  url: https://thefederal.com/google_feeds.xml
+  publisher: The Federal
+  section: national
+  weight: 0.85
+  notes: verified 2026-12-20, live; URLs carry state and region (north/south/east/west/northeast)
+- key: tribune-nation
+  name: The Tribune - Nation
+  kind: rss
+  url: https://publish.tribuneindia.com/newscategory/nation/feed/
+  publisher: The Tribune
+  section: national
+  weight: 0.85
+  notes: verified 2026-12-20; feed carries old items too - the window filter drops them
+- key: theprint-national
+  name: ThePrint
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Atheprint.in&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: ThePrint
+  section: national
+  weight: 0.82
+  notes: verified 2026-12-20 via Google News; 100 items
+  options:
+    resolve_urls: 20
+- key: telegraph-national
+  name: The Telegraph
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Atelegraphindia.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: The Telegraph
+  section: national
+  weight: 0.82
+  notes: verified 2026-12-20 via Google News; 100 items
+  options:
+    resolve_urls: 20
+- key: frontline-analysis
+  name: Frontline
+  kind: rss
+  url: https://frontline.thehindu.com/feeder/default.rss
+  publisher: Frontline
+  section: opinion
+  weight: 0.85
+  notes: verified 2026-12-20, live, 60 items
+- key: outlook-national
+  name: Outlook India
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Aoutlookindia.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Outlook India
+  section: national
+  weight: 0.78
+  notes: verified 2026-12-20 via Google News; 100 items
+  options:
+    resolve_urls: 20
+- key: nationalherald-national
+  name: National Herald
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Anationalheraldindia.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: National Herald
+  section: national
+  weight: 0.72
+  notes: verified 2026-12-20 via Google News; the site's stories.rss returns no items
+  options:
+    resolve_urls: 20
+- key: deccanherald-national
+  name: Deccan Herald
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Adeccanherald.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Deccan Herald
+  section: national
+  weight: 0.8
+  notes: verified 2026-12-20 via Google News; 100 items
+  options:
+    resolve_urls: 20
+- key: indiatoday-magazine
+  name: India Today - Magazine
+  kind: rss
+  url: https://www.indiatoday.in/rss/1206514
+  publisher: India Today
+  section: opinion
+  weight: 0.78
+  notes: verified 2026-12-20; this is the WEEKLY magazine feed, newest item 2026-11-21
