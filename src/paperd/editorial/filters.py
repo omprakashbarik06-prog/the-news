@@ -53,6 +53,9 @@ class Candidate:
     headline: str = ""
     summary: str = ""
     body_words: int = 0
+    #: True when the article actually carries body text. A word count alone is not
+    #: enough: premium feeds publish a dek and no body, and the count follows the dek.
+    has_body: bool = True
     published_at: dt.datetime | None = None
     language: str = "en"
     url: str = ""
@@ -70,6 +73,12 @@ def why_unprintable(candidate: Candidate, *, suppressed: list[str] | None = None
     """
     if candidate.novelty == "repeat":
         return "repeat_of_previous_edition", "already in a previous edition"
+    if not candidate.has_body:
+        # A feed can carry a word count from its own description while the article
+        # page gave us nothing to set. Such a story has a headline and no copy, and
+        # the copydesk used to skip it silently - which is how an empty box reached
+        # the gate three stages later.
+        return "no_body_text", "the article page gave no body"
     if candidate.body_words < min_words:
         # the count belongs in the detail, not in the reason: one code per cause,
         # or the rejection report becomes a histogram instead of a diagnosis

@@ -864,6 +864,10 @@ def cmd_copydesk(args: argparse.Namespace) -> int:
     print(f"{report.slots} slots planned, {report.written} written")
     print(f"  words        : {report.words} of {report.target_words} targeted")
     print(f"  under target : {report.short}   over target: {report.long}")
+    if report.empty_slots:
+        print(f"  dropped      : {len(report.empty_slots)} slot(s) had no body to set")
+        for line in report.empty_slots[:5]:
+            print(f"    {line}")
     if report.trimmed:
         print("  trimmed because no page could hold it whole:")
         for line in report.trimmed[:6]:

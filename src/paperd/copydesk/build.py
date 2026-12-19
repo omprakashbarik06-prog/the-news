@@ -43,6 +43,10 @@ class CopyReport:
     warnings: list[str] = field(default_factory=list)
     dry_run: bool = False
     samples: list[str] = field(default_factory=list)
+    #: slots dropped because the story had no body to set. Dropped, not left empty:
+    #: a slot with no copy becomes a box with a headline and nothing under it, which
+    #: the reader sees and the gate refuses.
+    empty_slots: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (f"slots={self.slots} written={self.written} words={self.words} "
@@ -104,6 +108,14 @@ def build(session: Session, *, edition_date: dt.date | None = None,
     for slot, story, article in rows:
         paragraphs = to_paragraphs(article.body_text if article else None)
         if not paragraphs:
+            # This slot cannot be set. Leaving it in the plan produced a box with a
+            # headline and no copy - two of them blocked a release. Drop the slot so
+            # the page re-packs without it, and name it so the cause is visible.
+            report.empty_slots.append(
+                f"p{slot.page} s{slot.slot}: story {slot.story_id} has no body text")
+            if not dry_run:
+                session.delete(slot)
+                report.slots -= 1
             continue
 
         cleaned = clean_paragraphs(paragraphs)
