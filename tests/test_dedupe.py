@@ -27,7 +27,11 @@ def test_canonicalize_strips_tracking_and_host_noise():
 def test_canonicalize_amp_and_trailing_slash():
     assert canonicalize_url("https://example.in/story/amp") == "https://example.in/story"
     assert canonicalize_url("https://example.in/story/") == "https://example.in/story"
-    assert canonicalize_url("http://www.example.in/") == "http://example.in/"
+    # http and https are one article. The scheme used to be kept, so the same story
+    # arriving over both protocols produced two keys and could be stored twice.
+    assert canonicalize_url("http://www.example.in/") == "https://example.in/"
+    assert (canonicalize_url("http://example.in/story")
+            == canonicalize_url("https://example.in/story"))
 
 
 def test_canonicalize_sorts_remaining_query():
@@ -94,3 +98,34 @@ def test_title_similarity_flags_reheaded_wire_copy():
     c = title_tokens("Sensex closes 480 points higher as banks rally")
     assert title_similarity(a, b) >= 0.72
     assert title_similarity(a, c) < 0.2
+
+
+def test_a_content_id_is_not_treated_as_a_tracking_parameter():
+    """Stripping `cid` merged distinct articles into one key.
+
+    A publisher using ?cid= as its article id lost every article but the first as
+    duplicate_url, silently. Losing a story is worse than storing a duplicate: the
+    duplicate is visible and the loss is not.
+    """
+    from paperd.normalize.canonical import canonicalize_url
+
+    assert (canonicalize_url("https://site.in/a?id=5&cid=7")
+            != canonicalize_url("https://site.in/a?id=5&cid=8"))
+    for name in ("cid", "source", "src", "ref", "share", "output", "cmpid", "campaign"):
+        assert (canonicalize_url(f"https://site.in/a?{name}=1")
+                != canonicalize_url(f"https://site.in/a?{name}=2")), f"{name} was stripped"
+
+
+def test_real_tracking_parameters_are_still_stripped():
+    from paperd.normalize.canonical import canonicalize_url
+
+    for param in ("utm_source=x", "utm_campaign=y", "fbclid=abc", "gclid=z", "mc_cid=1"):
+        assert canonicalize_url(f"https://site.in/a?{param}&id=5") == "https://site.in/a?id=5"
+
+
+def test_shortener_hosts_keep_their_names():
+    """lstrip("www.") strips characters, not a prefix: wa.me became a.me."""
+    from paperd.normalize.shorteners import is_shortener
+
+    for host in ("wa.me", "wp.me", "bit.ly", "t.co"):
+        assert is_shortener(f"https://{host}/abc"), f"{host} was not recognised"

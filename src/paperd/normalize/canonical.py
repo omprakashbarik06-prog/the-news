@@ -23,17 +23,29 @@ import hashlib
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+#: Parameters that only ever identify a campaign or a click, never a story.
+#:
+#: The rule for this list is narrow on purpose: a name goes in only if it cannot be a
+#: content id. Generic names were in here - ``cid``, ``source``, ``src``, ``ref``,
+#: ``share``, ``output``, ``cmpid``, ``campaign``, ``partner`` - and stripping them
+#: merged distinct articles into one key. A publisher using ``?cid=`` as its article id
+#: lost every article but the first as ``duplicate_url``, silently, with nothing in the
+#: run report to show it. Losing a story is worse than storing a duplicate: the
+#: duplicate is visible and the loss is not.
 TRACKING_PARAMS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
     "utm_name", "utm_reader", "utm_brand", "utm_social", "utm_social-type",
     "fbclid", "gclid", "gclsrc", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid",
-    "ref", "referrer", "source", "src", "cmpid", "campaign", "smid", "s_kwcid",
+    "yclid", "_hsenc", "_hsmi", "vero_id", "wickedid", "s_kwcid", "twclid",
     "at_medium", "at_campaign", "at_custom1", "at_custom2", "at_custom3", "at_custom4",
-    "ocid", "ito", "partner", "share", "sh", "xtor", "yptr", "soc_src", "soc_trk",
-    "ved", "ei", "sa", "usg", "output", "cid", "spm", "trk", "ncid", "sr_share",
+    "ocid", "xtor", "yptr", "soc_src", "soc_trk", "ved", "ei", "usg", "spm",
+    "ncid", "sr_share", "ito", "ref_src", "ref_url",
 }
 
-AMP_SUFFIXES = ("/amp", "/amp/", "/amp.html", ".amp.html", "/print", "/print/", "?output=1")
+#: Path suffixes that mean "the same story, laid out for a phone or a printer".
+#: ``?output=1`` used to sit in this tuple and could never match: it is a query string
+#: and this is tested against the path.
+AMP_SUFFIXES = ("/amp", "/amp/", "/amp.html", ".amp.html", "/print", "/print/")
 
 WORD_RE = re.compile(r"[a-z0-9\u0900-\u097f]+")
 
@@ -47,9 +59,10 @@ def canonicalize_url(url: str) -> str:
         url = "https:" + url
     parts = urlsplit(url)
 
-    scheme = (parts.scheme or "https").lower()
-    if scheme not in ("http", "https"):
-        scheme = "https"
+    # http and https are the same article. Keeping the scheme meant
+    # http://site/a and https://site/a produced different keys - and the key is the
+    # unique index, so one story could be stored twice.
+    scheme = "https"
     host = parts.netloc.lower()
     if host.startswith("www."):
         host = host[4:]

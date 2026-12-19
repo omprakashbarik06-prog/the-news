@@ -53,6 +53,28 @@ sections:
       - bill
       - ordinance
 
+  delhi:
+    label: Delhi
+    # the edition city. A New Delhi paper that scores Odisha as home news prints a
+    # masthead over a city it does not cover; the desk and the folio must name the
+    # same place.
+    priority: 1.5
+    keywords:
+      - delhi
+      - new delhi
+      - ndmc
+      - mcd
+      - yamuna
+      - dwarka
+      - rohini
+      - saket
+      - chandni chowk
+      - connaught place
+      - jantar mantar
+      - red fort
+      - lieutenant governor
+      - chief minister of delhi
+
   odisha:
     label: Odisha
     priority: 1.5
@@ -531,7 +553,7 @@ editorial:
     editorial: 48
   # spec 7.2: 1.0 India national, 0.9 home state, 0.7 world, 0.5 foreign-domestic
   locale:
-    home_state: odisha
+    home_state: delhi
     national: 1.0
     home_state_score: 0.9
     world: 0.7

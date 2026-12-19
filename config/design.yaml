@@ -44,7 +44,7 @@ fonts:
   masthead:     {origin: "NYT nameplate, custom blackletter since 1851; Engravers' Old English BT is the commercial match", stand_in: "UnifrakturMaguntia", file: "src/paperd/render/fonts/UnifrakturMaguntia-Book.ttf", licence: "SIL OFL 1.1"}
 
 version: 1
-edition_city: Bengaluru
+edition_city: New Delhi
 
 grid:
   page: broadsheet          # 380 x 545 mm, the Indian standard plate

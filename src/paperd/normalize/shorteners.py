@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from paperd.ingest.fetch import Fetcher, FetchError
+from paperd.ingest.fetch import Fetcher
 
 #: Known link shorteners and redirectors seen in Indian newsletters and social feeds.
 SHORTENER_HOSTS = {
@@ -43,11 +43,14 @@ async def resolve(url: str, fetcher: Fetcher, max_hops: int = 3) -> str:
     for _ in range(max_hops):
         if not is_shortener(current):
             return current
-        host = (urlsplit(current).netloc or "").lower().lstrip("www.")
+        # removeprefix, not lstrip: lstrip strips a SET of characters, so "wa.me"
+        # became "a.me" and "wp.me" became "p.me", and the _GET_ONLY check below never
+        # matched the host it was written for.
+        host = (urlsplit(current).netloc or "").lower().removeprefix("www.")
         method = "GET" if host in _GET_ONLY else "HEAD"
         try:
             target = await fetcher.redirect_target(current, method=method)
-        except (FetchError, Exception):
+        except Exception:      # FetchError is an Exception; the tuple was redundant
             return current
         if not target or target == current:
             return current

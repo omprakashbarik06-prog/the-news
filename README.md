@@ -101,6 +101,7 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd measure [--model data/pages.json]` | Stage 8: measure column fill, correct what can be corrected, report the rest |
 | `paperd gate [--model data/pages.json] [--strict] [--verbose]` | Stage 10: refuse to ship a page that is wrong |
 | `paperd autofit [--model data/pages.json] [--passes N]` | The dynamic handler: fill each page, then finalise it |
+| `paperd edition [--target-fill 90] [--max-attempts 4] [--min-words 80]` | The whole chain with a fill loop: fill every page, measure it, and go back to the editorial for more copy in the sections that came out thin, lowering the word floor after three rounds |
 | `paperd fill [--pdf data/edition.pdf] [--min 95] [--history N]` | Measure how full every column is, **record it**, print the trend, fail outside the band |
 | `paperd media [--limit N]` | Backfill pictures for stories already stored |
 | `paperd stats` | Counts by section, source and day |
@@ -356,10 +357,10 @@ pull against each other, the adaptation is recorded in `config/design.yaml`:
 
 | Weekendavisen | Adapted here | Why |
 |---|---|---|
-| Six-column classical grid | **Eight columns**, 1.19 in measure | An Indian broadsheet runs eight; two fact-checks describe The Hindu that way |
+| Six-column classical grid | **Eight columns**, 1.60 in measure | An Indian broadsheet runs eight; two fact-checks describe The Hindu that way |
 | Bright colour switches between sections | Colour in the folio and rules only | The Hindu's register is austere; a filled colour panel would break it |
 | Wit scattered across every page | **One decorative device per page** | Appendix A asks for small and repeatable, not for volume |
-| Folio as section identity | `Bengaluru · NATIONAL · 4` | Appendix B: identify the edition first, because city pages change the content |
+| Folio as section identity | `New Delhi · NATIONAL · 4` | Appendix B: identify the edition first, because city pages change the content |
 | One display size for headlines | Front lead from 34 pt, inner lead from 26 pt | A page-5 lead is not a page-1 lead, in any paper |
 
 Structural devices are exempt from the one-per-page budget: `no_byline` on an
@@ -427,8 +428,8 @@ never decides where a box goes, which is spec 9.3's division of labour.
 
 | Piece | How it works |
 |---|---|
-| Grid | Eight columns at 1.19 in, 10 pt gutters, faint column rules drawn so the page keeps its promise |
-| Folio | `Bengaluru · FRONT · 1` in the section colour, with a rule under it - Appendix B's edition-first rule made visible |
+| Grid | Eight columns at 1.60 in, 10 pt gutters, faint column rules drawn so the page keeps its promise |
+| Folio | `New Delhi · FRONT · 1` in the section colour, with a rule under it - Appendix B's edition-first rule made visible |
 | Type | Serif body from `config/design.yaml`, display serif for a lead, sans for labels; every role has a fallback chain |
 | Boxes | Packed in rows left to right, wrapping when a span will not fit - a shelf packer, which is what a page is |
 | Body | Flowed across the span's sub-columns with real line breaking, carrying the remainder into the next column |
@@ -443,7 +444,7 @@ folios and column rules in place.
 **The masthead is blackletter, after The New York Times** - custom there since 1851,
 and closest commercially to **Engravers' Old English BT**, which is Monotype's and
 cannot ship in a redistributable project. Four free faces were rendered side by side
-and the **lighter OFL blackletter, UnifrakturMaguntia**, was chosen: set at 58 pt it
+and the **lighter OFL blackletter, UnifrakturMaguntia**, was chosen: set at 76 pt it
 holds the top of the page without shouting, which suits a brief that asks for quiet
 wit. Pirata One stays in the tree as the heavier fallback; UnifrakturCook's heavy
 capitals against short lowercase read as lumpy; Grenze Gotisch is more modern than
@@ -456,7 +457,7 @@ copy first, under the three filenames it is sold as, so buying it is a file drop
 `src/paperd/render/fonts/` and nothing else. `paperd render` then reports
 `masthead -> EngraversOldEnglishBT` instead of the stand-in.
 
-It is the one ornamental piece of type in the paper: page 1 only, 52 pt, centred,
+It is the one ornamental piece of type in the paper: page 1 only, 76 pt, centred,
 sitting on a thin-over-thick rule.
 
 **Fonts.** Publico and WEA are commercial, so each role resolves through a fallback
@@ -541,7 +542,7 @@ beyond 1.45x would look padded - that is a content problem, not a layout one.
 
 **And one real correction to the paper's arithmetic:** `words_per_column_inch` was
 35, inherited from Appendix B - but that figure assumes a 1.83 in column. At this
-paper's 1.19 in measure, an inch of column holds about **14** words. It is now
+paper's 1.60 in measure, an inch of column holds about **23** words. It is now
 derived (`grid.words_per_column_inch()`) rather than copied.
 
 ## A real edition
@@ -1050,8 +1051,9 @@ window leaves no gap, while two fixed timestamps would drop the minutes between 
 
 ### Scheduling
 
-`.github/workflows/ingest.yml` runs every three hours and on demand, uploads the
-database and the JSONL export as artifacts. For a real deployment, point the same
+`.github/workflows/ingest.yml` runs once a day at 06:00 IST and on demand, saves the
+database to the Actions cache, and publishes the PDF as a release tagged
+`The-News-DD-MM-YY` with 90-day retention. For a real deployment, point the same
 command at Postgres and a persistent disk:
 
 ```bash
@@ -1066,7 +1068,7 @@ URL or blocked you.
 ## Testing
 
 ```bash
-pytest            # 255 tests, offline, no network
+pytest            # 290 tests, offline, no network
 ```
 
 Fixtures in `tests/fixtures/` are real trimmed feeds (The Hindu, TOI, Google
@@ -1134,7 +1136,7 @@ Honest list, measured rather than hoped for.
 
 Done, in the order it was built:
 
-1. **Ingest and normalise** - 144 sources, extraction ladder, robots, dedupe.
+1. **Ingest and normalise** - 167 sources, extraction ladder, robots, dedupe.
 2. **Cluster, enrich, editorial** - stories, novelty, allocation with a reason per
    rejection.
 3. **Copy desk** - house style, fitted to column inches, never trimmed against the
