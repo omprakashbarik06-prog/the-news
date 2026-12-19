@@ -155,7 +155,9 @@ jobs:
           Download ${ASSET} below. It is a broadsheet, 380 x 545 mm, and opens in any
           PDF reader or phone. Editions are kept for 90 days."
           fi
-          gh release view "$TAG" --json url --jq '"release: " + .url'
+          # informational only: a failure here must not fail a run that has already
+          # published the edition
+          gh release view "$TAG" --json url --jq '"release: " + .url' || true
 
       - name: Retire releases older than 90 days
         env:
