@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from paperd.settings import settings
 from paperd.editorial import allocate as al
-from paperd.editorial.filters import Candidate as FilterCandidate
+from paperd.editorial.filters import Candidate as FilterCandidate, MIN_BODY_WORDS
 from paperd.editorial.filters import why_unprintable
 from paperd.editorial.score import Scorable, score_story
 from paperd.store.models import Article, PlanRejection, PlanSlot, Source, Story
@@ -69,10 +69,51 @@ def _ensure_page_section_column(session) -> None:
         session.rollback()
 
 
-def load_pages() -> list[dict]:
+def load_pages(slots_scale: float | dict[str, float] = 1.0) -> list[dict]:
+    """The page plan, asking each page for more slots.
+
+    ``slots_scale`` is either one number for the whole paper or a mapping of section
+    to number. The mapping is what the refill loop uses: only the sections whose pages
+    came out thin are asked for more, so a page that is already full is not disturbed.
+    """
+    if isinstance(slots_scale, dict):
+        out = []
+        for page in (yaml.safe_load(
+                (settings.config_dir / "pages.yaml").read_text(encoding="utf-8")) or {}
+                ).get("pages") or []:
+            scale = float(slots_scale.get(str(page.get("section") or ""), 1.0))
+            slots = list(page.get("slots") or [])
+            if not slots or scale <= 1.0:
+                out.append(page)
+                continue
+            want = max(len(slots), int(round(len(slots) * scale)))
+            out.append({**page, "slots": [slots[i % len(slots)] for i in range(want)]})
+        return out
+    return _load_pages_flat(slots_scale)
+
+
+def _load_pages_flat(slots_scale: float = 1.0) -> list[dict]:
+    """The page plan, optionally asking each page for more slots.
+
+    A plan sized for one edition cannot fill a paper that has grown, and the fill gate
+    is what notices. Rather than print a thin paper, the run asks for more slots and
+    goes back to the editorial: the copy is already in the database, it simply was not
+    called up.
+    """
     path = settings.config_dir / "pages.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return data.get("pages") or []
+    pages = data.get("pages") or []
+    if slots_scale <= 1.0:
+        return pages
+    out = []
+    for page in pages:
+        slots = list(page.get("slots") or [])
+        if not slots:
+            out.append(page)
+            continue
+        want = max(len(slots), int(round(len(slots) * slots_scale)))
+        out.append({**page, "slots": [slots[i % len(slots)] for i in range(want)]})
+    return out
 
 
 def load_sizing() -> tuple[dict, int]:
@@ -100,15 +141,29 @@ def _load_rows(session: Session, edition_date: dt.date | None):
 
 
 def build(session: Session, *, edition_date: dt.date | None = None,
-          now: dt.datetime | None = None, dry_run: bool = False) -> EditorialReport:
+          now: dt.datetime | None = None, dry_run: bool = False,
+          slots_scale: float | dict[str, float] = 1.0,
+          min_words: int | None = None) -> EditorialReport:
     _ensure_page_section_column(session)
     if isinstance(edition_date, str):
         edition_date = dt.date.fromisoformat(edition_date)
     now = now or dt.datetime.now(dt.timezone.utc)
     report = EditorialReport(dry_run=dry_run)
 
-    pages = load_pages()
+    pages = load_pages(slots_scale)
     policy = load_policy()
+    biggest = (max(slots_scale.values()) if isinstance(slots_scale, dict)
+               else float(slots_scale))
+    if biggest > 1.0 and policy.get("desk_caps"):
+        # A cap of eight sport stories is right for an eight-page paper and starves a
+        # twenty-eight page one. Asking for more slots is asking for a bigger paper, so
+        # the caps grow with it - otherwise the extra slots stay empty because the
+        # desks are not allowed to fill them.
+        policy = {**policy, "desk_caps": {
+            k: max(int(v), int(round(int(v) * (
+                float(slots_scale.get(k, 1.0)) if isinstance(slots_scale, dict)
+                else biggest))))
+            for k, v in policy["desk_caps"].items()}}
     sizing, wpc = load_sizing()
     if not pages:
         return report
@@ -137,7 +192,9 @@ def build(session: Session, *, edition_date: dt.date | None = None,
             novelty=story.novelty,
             section=section,
         )
-        blocked = why_unprintable(filtered)
+        blocked = why_unprintable(
+            filtered,
+            min_words=min_words if min_words is not None else MIN_BODY_WORDS)
         if blocked:
             reason, detail = blocked
             report.filtered_out += 1

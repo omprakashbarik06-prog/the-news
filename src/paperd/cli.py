@@ -805,7 +805,8 @@ def cmd_editorial(args: argparse.Namespace) -> int:
             return 2
     init_db()
     with session_scope() as session:
-        report = build_plan(session, edition_date=edition_date, dry_run=args.dry_run)
+        report = build_plan(session, edition_date=edition_date, dry_run=args.dry_run,
+                            slots_scale=float(getattr(args, "slots_scale", 1.0) or 1.0))
     if not report.candidates:
         print("no stories to place - run `paperd cluster` and `paperd enrich` first")
         return 0
@@ -1099,6 +1100,127 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_edition(args: argparse.Namespace) -> int:
+    """Fill every page, measure it, and go back for more copy where it came out thin.
+
+    The loop the operator asked for:
+
+      a. fill each page from its own section, page after page;
+      b. measure every page, name the ones under target, and go back to the copy
+         already fetched for THOSE sections only, adding to what is there;
+      c. repeat until the mean reaches the target;
+      d. if three rounds do not get there, lower the editorial gate - the word floor
+         and the desk caps - and pass more copy until it does.
+
+    A thin paper is not a shortage of news. The editorial had 2,076 candidates and
+    placed 69 of them; 1,169 were refused as too short for a 250-word floor.
+    """
+    import json
+    import shutil
+    from pathlib import Path
+
+    from paperd.copydesk.build import build as build_copy
+    from paperd.editorial.build import build as build_plan
+    from paperd.editorial.filters import MIN_BODY_WORDS
+    from paperd.layout.autofit import autofit
+    from paperd.layout.build import build as build_layout, write_model
+    from paperd.layout.design import load_design
+    from paperd.qa.fill import TARGET_LOW, measure_pdf
+    from paperd.render.pdf import load_model, render
+    from paperd.store.db import session_scope
+
+    edition_date = None
+    if args.edition_date:
+        try:
+            edition_date = dt.date.fromisoformat(args.edition_date)
+        except ValueError:
+            print(f"--edition-date must be YYYY-MM-DD, got {args.edition_date!r}")
+            return 2
+
+    target = float(args.target_fill if args.target_fill is not None else TARGET_LOW)
+    page_target = float(args.page_target)
+    growth = float(args.growth)
+    hard_floor = int(getattr(args, "min_words", None) or 80)
+    floor_now = max(hard_floor, MIN_BODY_WORDS)
+
+    model_path = Path(args.model)
+    pdf_path = Path(args.out)
+    keep_model = model_path.with_suffix(".best.json")
+    keep_pdf = pdf_path.with_suffix(".best.pdf")
+
+    # per-section request multiplier: 1.0 means "as planned"
+    boost: dict[str, float] = {}
+    best: tuple[float, int] | None = None
+
+    for attempt in range(1, max(1, args.max_attempts) + 1):
+        with session_scope() as session:
+            plan = build_plan(session, edition_date=edition_date,
+                              slots_scale=boost or 1.0, min_words=floor_now)
+        with session_scope() as session:
+            build_copy(session, edition_date=edition_date)
+        with session_scope() as session:
+            built = build_layout(session, edition_date=edition_date)
+
+        write_model(built.model, model_path)
+        fitted = load_model(model_path)
+        autofit(fitted, load_design())
+        model_path.write_text(json.dumps(fitted, indent=2, ensure_ascii=False),
+                              encoding="utf-8")
+        report = render(fitted, pdf_path)
+        fill = measure_pdf(pdf_path)
+
+        sections = [p.get("section") or "" for p in fitted.get("pages") or []]
+        per_section: dict[str, list[float]] = {}
+        for section, page_fill in zip(sections, fill.pages):
+            per_section.setdefault(section, []).append(page_fill.fill)
+        thin = {s: sum(v) / len(v) for s, v in per_section.items()
+                if sum(v) / len(v) < page_target}
+
+        print(f"  round {attempt}: floor {floor_now}, {plan.placed} stories, "
+              f"{report.pages} pages, mean {fill.mean:.1f}%, "
+              f"{len(thin)} section(s) under {page_target:.0f}%")
+        if thin:
+            print("    short: " + ", ".join(
+                f"{s} {v:.0f}%" for s, v in sorted(thin.items(), key=lambda x: x[1])[:6]))
+
+        if best is None or fill.mean > best[0]:
+            best = (fill.mean, attempt)
+            shutil.copyfile(model_path, keep_model)
+            shutil.copyfile(pdf_path, keep_pdf)
+
+        if fill.mean >= target:
+            print(f"  mean {fill.mean:.1f}% meets the {target:.0f}% target")
+            _restore(keep_model, keep_pdf, model_path, pdf_path)
+            return 0
+
+        # b. go back for more copy in exactly the sections that came out thin
+        for section in thin:
+            boost[section] = boost.get(section, 1.0) * growth
+        # d. after three rounds of asking politely, lower the gate as well
+        if attempt >= 3:
+            floor_now = max(hard_floor, int(round(floor_now * 0.75)))
+            print(f"    three rounds short - lowering the word floor to {floor_now}")
+
+    mean = best[0] if best else 0.0
+    _restore(keep_model, keep_pdf, model_path, pdf_path)
+    print(f"  FAIL mean {mean:.1f}% did not reach {target:.0f}% after "
+          f"{args.max_attempts} round(s) - the fetched pool has no more copy for the "
+          f"thin sections")
+    print(f"  the fullest round (mean {mean:.1f}%) is on disk")
+    return 1
+
+
+def _restore(keep_model, keep_pdf, model_path, pdf_path) -> None:
+    """Leave the fullest edition on disk, not whichever round happened to be last."""
+    import shutil
+
+    if keep_model.exists():
+        shutil.copyfile(keep_model, model_path)
+        shutil.copyfile(keep_pdf, pdf_path)
+        keep_model.unlink(missing_ok=True)
+        keep_pdf.unlink(missing_ok=True)
+
+
 def cmd_measure(args: argparse.Namespace) -> int:
     """Stage 8: measure how full each column is, and correct what can be corrected."""
     from pathlib import Path
@@ -1314,6 +1436,24 @@ def build_parser() -> argparse.ArgumentParser:
     editorial = sub.add_parser("editorial", help="stage 5: filter, score, allocate pages")
     editorial.add_argument("--edition-date", default=None)
     editorial.add_argument("--dry-run", action="store_true")
+    editorial.add_argument("--slots-scale", type=float, default=1.0,
+                           help="ask each page for more slots, to fill a thin edition")
+
+    edition = sub.add_parser("edition", help="build the paper, fetching more copy until it fills")
+    edition.add_argument("--edition-date", default=None)
+    edition.add_argument("--target-fill", type=float, default=None,
+                         help="mean column fill to reach (default: the fill target)")
+    edition.add_argument("--max-attempts", type=int, default=4)
+    edition.add_argument("--growth", type=float, default=1.6,
+                         help="how much more copy to ask for after a thin attempt")
+    edition.add_argument("--page-target", type=float, default=95.0,
+                         help="a page below this is named and refilled")
+    edition.add_argument("--min-words", type=int, default=None,
+                         help="lowest word count to print on a retry; falls each "
+                              "attempt until the paper fills")
+    edition.add_argument("--model", default="data/pages.json")
+    edition.add_argument("--out", default="data/edition.pdf")
+    edition.set_defaults(func=cmd_edition)
     editorial.set_defaults(func=cmd_editorial)
 
     copydesk = sub.add_parser("copydesk", help="stage 6: clean, style and fit the copy")
