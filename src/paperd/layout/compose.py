@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from paperd.layout.design import Design, load_design
 from paperd.layout.headline import fit_headline
 from paperd.layout.grid import DEFAULT_GRID, Grid, shape_for_ci
+from paperd.layout.picture import picture_height_in
 from paperd.render.fonts import register_all
 from paperd.layout.headline import fit_headline
 from paperd.layout.templates import (
@@ -78,6 +79,9 @@ class Box:
     #: -1 means "not placed explicitly", and the renderer falls back to rows.
     x_in: float = -1.0
     y_in: float = -1.0
+    #: the room the packer gave it. The renderer clamps to this, so no box can draw
+    #: past the space it was allotted however its copy is justified.
+    depth_in: float = 0.0
 
 
 @dataclass(slots=True)
@@ -99,6 +103,7 @@ class Page:
                 "story_id": b.story_id, "slot": b.slot, "shape": b.shape,
                 "cols": b.cols, "rows_in": b.rows_in, "ci": round(b.ci, 1),
                 "x_in": round(b.x_in, 3), "y_in": round(b.y_in, 3),
+                "depth_in": round(b.depth_in, 3),
                 "kind": b.kind, "headline": b.headline, "size": b.size,
                 "lines": b.lines, "byline": b.byline, "signed": b.signed,
                 "dateline": b.dateline, "devices": b.devices,
@@ -263,9 +268,11 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
         # width, capped by the room the page has. The renderer crops to whatever this
         # ends up being, so the photograph always fills the slot rather than sitting
         # in it at a smaller size.
-        depth = box.ci / max(1, box.cols)
         width_in = (1.60 * box.cols) + (0.14 * max(0, box.cols - 1))
-        natural = width_in / 1.5              # a standard 3:2 frame
+        # The file's real shape, not a 3:2 guess. Reserving for a guess is how a
+        # portrait photograph came to draw 25 percent taller than its slot and push
+        # the story below it up into the one above.
+        natural = picture_height_in(box.image_path, width_in, 10**6)
         # The picture takes its natural height for the box's width and the COPY moves
         # over to make room - it continues on the next page, which is what a paper
         # does. Dropping the picture because the box was already full left pages with
@@ -347,6 +354,11 @@ MAX_PICTURE_IN = 5.2
 #: How much of a page the text frame offers, in column inches. The broadsheet is
 #: 21.46 in tall; masthead, folio and foot leave about 19.0 in of frame per column.
 FRAME_CI_PER_COLUMN = 19.0
+
+#: The room a headline takes above its copy: two lines of display type, a byline and
+#: the air around them. The packer must reserve it, or every box is allotted less than
+#: it draws and the copy runs into the story underneath.
+HEADLINE_IN = 0.62
 
 #: A page is expected to land in this band. The balancer will not push a page below it
 #: to help another, or it trades one hole for two.
@@ -517,8 +529,15 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         pages.append(page)
         cursors = [0.0] * columns
 
-    def depth_of(box: Box) -> float:
-        return box.ci / max(1, box.cols) + float(box.image_height_in or 0.0)
+    def depth_of(box: Box, span: int | None = None) -> float:
+        # Copy, picture and headline, for the span the box is being given. One
+        # formula for the sort and for the cursor: computing the depth twice, once
+        # with the headline and once without, is how the cursor advanced by less than
+        # the box drew.
+        cols = span or max(1, box.cols)
+        # the renderer clamps every box to the room it was given, so the depth here is
+        # the copy and the picture - the headline is drawn inside the same room
+        return (box.ci / cols + float(box.image_height_in or 0.0))
 
     def place(box: Box, span: int, *, overflow: bool = False) -> bool:
         best_start, best_top = -1, float("inf")
@@ -528,12 +547,18 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
                 best_start, best_top = start, top
         if best_start < 0:
             return False
-        depth = box.ci / span + float(box.image_height_in or 0.0)
+        depth = depth_of(box, span)
         if not overflow and best_top + depth > capacity:
             return False
         box.cols = span
         box.x_in = round(best_start * (measure_in + gutter_in), 3)
         box.y_in = round(best_top, 3)
+        box.depth_in = round(depth, 3)      # the room this box was actually given
+        # the picture is re-measured for the span it actually got
+        if box.image_path and not str(box.image_path).startswith("held:"):
+            width_in = (measure_in * span) + (gutter_in * max(0, span - 1))
+            box.image_height_in = round(
+                picture_height_in(box.image_path, width_in, MAX_PICTURE_IN), 2)
         for i in range(best_start, best_start + span):
             cursors[i] = best_top + depth + STORY_GAP_IN
         return True

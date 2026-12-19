@@ -106,6 +106,11 @@ def _flow_column(c, paras: list[str], x: float, y_top: float, width: float,
 #: further - past it the page looks padded rather than justified.
 MAX_JUSTIFY = 1.45
 
+#: The room a "Continued on/from page N" line needs. It is furniture, so the box
+#: reserves it and the body is set inside what is left - otherwise the label lands on
+#: the first or last line of the copy.
+POINTER_PT = 14.0
+
 
 def _photo_aspect(path: str) -> float:
     """The picture's shape, clamped to what a newspaper can run."""
@@ -272,7 +277,13 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     lead = size + 2
     y = y_top - size
     c.setFillColor(black)
-    c.setFont(fonts["display"].name if box.get("kind") == "lead" else fonts["serif_bold"].name, size)
+    # The headline was FITTED with the display face for a page lead, whether it was
+    # called "lead" or "inner_lead", and drawn with the serif for anything else - so
+    # an inner lead was measured in one font and printed in another, and the width it
+    # was fitted to was not the width it took.
+    _kind = box.get("kind")
+    c.setFont(fonts["display"].name if _kind in ("lead", "inner_lead")
+              else fonts["serif_bold"].name, size)
     for line in lines:
         c.drawString(x, y, line)
         y -= lead
@@ -307,6 +318,12 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             except Exception:
                 aspect = 1.5
         photo_h = available_w / aspect
+        # The packer reserved a height from the same shape this measures, capped by the
+        # room the box has. Draw that height and crop to it, or a capped picture spills
+        # over the story below - the overlap the operator reported.
+        reserved_pt = float(box.get("image_height_in") or 0.0) * 72
+        if reserved_pt > 0:
+            photo_h = min(photo_h, reserved_pt)
         if not image_path.startswith("held:") and _Path(image_path).exists():
             try:
                 # cropped to the slot, then drawn at exactly the slot's size
@@ -343,10 +360,23 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         y -= photo_h + (10 if credit else 4)
 
     y -= 4
+    # The forward pointer is drawn at the box's foot. Reserve its line inside the box,
+    # or it lands on the last line of copy - 37 collisions in a released edition.
+    if box.get("continues_to"):
+        height = max(0.0, height - POINTER_PT)
     body_height = y - (y_top - height)
     if body_height <= 10:
         report.overflow_boxes.append(f"p{box.get('slot')} {box.get('headline','')[:28]}")
         return y
+
+    # "Continued from page N" is furniture: it sits under the headline, where the
+    # reader looks. Drawn after the copy it landed on the first body line.
+    if box.get("continues_from") is not None:
+        c.setFont(fonts["sans_label"].name, 7)
+        c.setFillColor(HexColor("#666666"))
+        c.drawString(x, y - 7, f"Continued from page {box['continues_from']}")
+        y -= POINTER_PT
+        c.setFillColor(black)
 
     # body: flow the copy across the span's sub-columns
     text = (box.get("text") or "").strip()
@@ -391,19 +421,15 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         snippet = (box.get("text") or "").strip().split(". ")[0][:90]
         c.drawString(x + 34, y - 40, snippet)
         c.setFillColor(black)
-    # the tail of a story says which page it came from
-    if box.get("continues_from") is not None:
-        c.setFont(fonts["sans_label"].name, 7)
-        c.setFillColor(HexColor("#666666"))
-        c.drawString(x, y - 8, f"Continued from page {box['continues_from']}")
-        y -= 13
-        c.setFillColor(black)
-
+    # The forward pointer goes AFTER the copy, in the line reserved for it. Drawn
+    # before the body it was printed on by the first line of the story.
     if box.get("continues_to"):
         c.setFont(fonts["sans_label"].name, 7)
         c.setFillColor(HexColor("#666666"))
-        c.drawString(x, y - 8, f"Continued on page {box['continues_to']}")
-        y -= 13
+        # _flow_column does not hand back where it stopped, so y here is still the
+        # top of the copy. The box's content bottom is the honest position, and the
+        # line was reserved there.
+        c.drawString(x, (y_top - height) - 9, f"Continued on page {box['continues_to']}")
         c.setFillColor(black)
 
     if "spot_illustration" in (box.get("devices") or []):
@@ -512,8 +538,17 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
                          if o is not box
                          and float(o.get("y_in", 0)) > float(box.get("y_in", 0))
                          and _overlaps(o)]
-                foot = MARGIN_BOTTOM if not below else None
-                _draw_box(c, box, bx, by, design, fonts, style, report, bottom=foot)
+                # Where this box may stop: the higher of the story below it and the
+                # room the packer allotted. Passing None here - which the code did
+                # whenever another story sat underneath - drew the box at its natural
+                # height and pushed it into that story.
+                limit = MARGIN_BOTTOM
+                if below:
+                    limit = min(frame_top - float(o.get("y_in", 0)) * 72 for o in below)
+                allotted = float(box.get("depth_in") or 0.0) * 72
+                if allotted > 0:
+                    limit = max(limit, by - allotted)
+                _draw_box(c, box, bx, by, design, fonts, style, report, bottom=limit)
                 report.drawn_boxes += 1
             c.showPage()
             continue
