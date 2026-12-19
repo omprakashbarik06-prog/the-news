@@ -103,3 +103,47 @@ def test_continuation_pages_are_derived_from_where_the_story_landed():
                 assert b.continues_to == where[(b.story_id, "tail")], (
                     f"page {page.number} says it runs to page {b.continues_to}, "
                     f"but the rest is on page {where[(b.story_id, 'tail')]}")
+
+
+def test_no_page_carries_a_story_twice():
+    """The gate refuses an edition where a story appears twice on a page.
+
+    It is right to: the reader gets the same headline twice. The column packer's
+    passes each check, but a rare ordering can still land a head and its tail
+    together, so the invariant is enforced at the end and tested here.
+    """
+    from paperd.layout.compose import _pack_columns
+    from paperd.layout.design import load_design
+    from paperd.layout.grid import DEFAULT_GRID
+
+    design = load_design()
+
+    def box(n: int, story: int, ci: float, *, tail: bool = False) -> Box:
+        return Box(story_id=story, slot=f"s{n}", shape="standard", cols=4, rows_in=0.0,
+                   ci=ci, kind="standard", headline=f"Story {story}",
+                   size=18, lines=[f"Story {story}"], words=200, text="Copy.",
+                   continues_from=1 if tail else None)
+
+    # every story is split: a head and a tail with the same story_id, interleaved
+    boxes = []
+    n = 0
+    for story in range(1, 13):
+        boxes.append(box(n, story, 18.0))
+        n += 1
+        boxes.append(box(n, story, 6.0, tail=True))
+        n += 1
+
+    pages = _pack_columns(boxes, "front", 1, DEFAULT_GRID, design)
+    assert pages, "the packer produced nothing"
+
+    for page in pages:
+        seen: dict[int, int] = {}
+        for b in page.boxes:
+            if b.story_id:
+                seen[b.story_id] = seen.get(b.story_id, 0) + 1
+        twice = {k: v for k, v in seen.items() if v > 1}
+        assert not twice, f"page {page.number} carries {twice} twice"
+
+    # and nothing was lost in the process
+    placed = sum(len(p.boxes) for p in pages)
+    assert placed == len(boxes), f"{placed} boxes placed out of {len(boxes)}"

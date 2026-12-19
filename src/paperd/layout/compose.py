@@ -552,7 +552,14 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         span = min(columns, max(MIN_SPAN, math.ceil(b.ci / capacity)))
         return b.ci / span + float(b.image_height_in or 0.0)
 
-    ordered = [boxes[0]] + sorted(boxes[1:], key=depth_for_sort, reverse=True) if boxes else []
+    # Sort by depth, but never let a continuation get ahead of its own head: the head
+    # has to be on the page before the tail is refused it, or the tail lands first and
+    # the head follows it onto the same page.
+    heads = [b for b in boxes if b.continues_from is None]
+    tails = [b for b in boxes if b.continues_from is not None]
+    first = heads[0] if heads else (boxes[0] if boxes else None)
+    rest = [b for b in heads if b is not first] + tails
+    ordered = ([first] if first else []) + sorted(rest, key=depth_for_sort, reverse=True)
     new_page()
     queue: list[Box] = list(ordered)
     deferred: list[Box] = []
@@ -727,6 +734,39 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
                     break
             if not widened:
                 break
+
+    # ---- one copy of a story per page, whatever the passes did -------------------
+    # The gate refuses an edition where a story appears twice on a page, and it is
+    # right to: the reader gets the same headline twice. The passes above each check,
+    # but a rare ordering can still land a head and its tail together, so the
+    # invariant is enforced at the end rather than assumed.
+    spill: list[Box] = []
+    for pg in pages:
+        seen: set[int] = set()
+        kept: list[Box] = []
+        for box in sorted(pg.boxes, key=lambda b: (float(b.y_in), float(b.x_in))):
+            if box.story_id and box.story_id in seen:
+                spill.append(box)
+            else:
+                if box.story_id:
+                    seen.add(box.story_id)
+                kept.append(box)
+        pg.boxes = kept
+    while spill:
+        box = spill.pop(0)
+        for pg in pages:
+            if box.story_id and any(b.story_id == box.story_id for b in pg.boxes):
+                continue
+            if place_on(pg, box):
+                pg.boxes.append(box)
+                break
+        else:
+            # no page will have it: give it one of its own
+            new_page()
+            place(box, columns, overflow=True)
+            page.boxes.append(box)
+            pages.append(page)
+            saved[page.number] = list(cursors)
 
     pages = [pg for pg in pages if pg.boxes]
     # a page emptied by the gap-filling leaves a hole in the numbering
