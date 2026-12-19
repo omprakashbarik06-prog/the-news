@@ -343,3 +343,27 @@ def test_photographs_are_embedded_as_jpeg_not_losslessly(tmp_path):
         # and the file stays inside the budget the CI guard enforces
         size_mb = out.stat().st_size / 1e6
         assert size_mb < 2.0, f"{size_mb:.1f} MB for a single photograph"
+
+
+def test_a_held_picture_does_not_reserve_a_photographs_space(tmp_path):
+    """A picture we could not fetch must not leave a hole.
+
+    Empty picture wells took 7.1 percent of the page area of a real edition - the
+    largest single cause of white space. A held picture is a one-line note now, and
+    the copy fills the rest.
+    """
+    from paperd.render.pdf import _box_geometry
+
+    held = {"slot": "s1", "story_id": 1, "cols": 5, "ci": 40.0, "kind": "lead",
+            "headline": "A story", "size": 30, "lines": ["A story"], "devices": [],
+            "words": 800, "text": "Copy.",
+            "image_path": "held:https://example.com/photo.jpg",
+            "image_credit": "photograph held"}
+    real = dict(held, image_path="")
+
+    held_h, held_pic = _box_geometry(held)
+    plain_h, _ = _box_geometry(real)
+
+    assert held_pic <= 20, f"held picture reserved {held_pic:.0f} pt"
+    assert held_h - plain_h <= 20, (
+        f"held picture added {held_h - plain_h:.0f} pt of white space to the box")

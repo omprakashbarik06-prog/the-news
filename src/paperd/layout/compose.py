@@ -264,7 +264,13 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
         # does. Dropping the picture because the box was already full left pages with
         # no photograph at all; forcing a thin band into the space left produced
         # 992 x 130 slivers. Neither is a picture.
-        box.image_height_in = round(min(natural, MAX_PICTURE_IN), 2)
+        # A held picture is a picture we could not fetch. Reserving five inches for
+        # one leaves a hole the reader sees and the copy cannot use - which is why
+        # pages 2, 3, 8, 13 and 18 ended two-thirds down. It gets a one-line strip.
+        if str(box.image_path).startswith("held:"):
+            box.image_height_in = HELD_STRIP_IN
+        else:
+            box.image_height_in = round(min(natural, MAX_PICTURE_IN), 2)
 
     _fill_measure(page, grid)
     page.density = min(1.0, sum(c.ci for c in copies) / max(template.total_capacity, 1))
@@ -317,6 +323,14 @@ def _fill_measure(page: Page, grid: Grid) -> None:
 
 #: The gap between stories, in inches - the same 20 pt the renderer uses.
 STORY_GAP_IN = 24 / 72
+
+#: A remainder smaller than this does not get a page of its own - it is folded back
+#: into the story it came from.
+MIN_TAIL_WORDS = 80
+
+#: A picture we could not fetch gets a caption strip, not a photograph's worth of
+#: white space.
+HELD_STRIP_IN = 0.55
 
 #: A picture below this height is a band, not a photograph.
 MIN_PICTURE_IN = 2.6
@@ -400,6 +414,27 @@ def _split_for_continuation(page: Page, grid: Grid) -> tuple[Page, list[Page]]:
         balanced = max(1, rest_words // pages_needed)
         rest = _chunk_paragraphs(rest_paras, balanced,
                                  span=span, capacity_ci=cont_capacity)
+
+        # A tail of a few lines does not deserve a page. It produced the "only the
+        # heading is available" boxes: a headline, "(continued)", and one line of
+        # copy in an otherwise empty band. Fold a stub back into the head and take
+        # the room from the head's picture, which has slack.
+        def _words(chunk: list[str]) -> int:
+            return sum(len(x.split()) for x in chunk)
+
+        if rest and _words(rest[-1]) < MIN_TAIL_WORDS:
+            stub = rest.pop() if len(rest) > 1 else rest[0]
+            extra_in = _laid_out_height("\n\n".join(stub), box.cols) / 72.0
+            if box.image_height_in - extra_in >= MIN_PICTURE_IN or not box.image_path:
+                if rest:
+                    rest[-1].extend(stub)
+                else:
+                    head = head + stub
+                    box.text = "\n\n".join(head)
+                    box.words = _words(head)
+                    box.image_height_in = max(0.0, round(box.image_height_in - extra_in, 2))
+                    box.ci = _laid_out_height(box.text, box.cols) / 72.0
+                    rest = []
         box.text = "\n\n".join(head)
         box.words = len(" ".join(head).split())
         box.ci = min(capacity_ci, box.words / per_ci)
@@ -453,7 +488,7 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
         # a story with a picture gets at least three columns: at two, a 1.6 in column
         # pair gives a 240 pt photograph, which reads as a thumbnail on a broadsheet
         floors = [max(MIN_SPAN, math.ceil((b.ci / FRAME_CI_PER_COLUMN)),
-                      3 if b.image_path else 0)
+                      3 if (b.image_path and not str(b.image_path).startswith("held:")) else 0)
                   for b in row]
         if sum(floors) > grid.columns:
             return None

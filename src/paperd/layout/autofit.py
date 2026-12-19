@@ -23,6 +23,10 @@ from dataclasses import dataclass, field
 
 from paperd.qa.measure import TARGET_LOW, measure_box
 
+#: The band a page is expected to land in once it is filled.
+FILL_TARGET_LOW = 0.95
+FILL_TARGET_HIGH = 0.985
+
 #: A picture may take at most this share of a page's depth.
 MAX_PICTURE_SHARE = 0.42
 #: ...and at least this much, so it reads as a picture rather than a band.
@@ -164,7 +168,59 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
         if not improved:
             break
 
-    # 3. state what is left
+    # 3. Fill the page from the one after it. A page two-thirds full is a page with a
+    #    hole, and the hole is nearly always fillable with the next story, which is
+    #    already written, already measured and already sitting on the next page.
+    for _ in range(passes):
+        moved = 0
+        for index in range(len(pages) - 1):
+            page, nxt = pages[index], pages[index + 1]
+            if not nxt.get("boxes"):
+                continue
+            fill = _page_fill(page, design)
+            if fill >= FILL_TARGET_LOW:
+                continue
+            # never strip the next page bare: a page with one story is a page, an
+            # empty page is a blank sheet in the middle of the paper
+            if len(nxt["boxes"]) <= 1:
+                continue
+            candidate = nxt["boxes"][0]
+            page["boxes"].append(candidate)
+            if _page_fill(page, design) > FILL_TARGET_HIGH:
+                page["boxes"].pop()          # it would overfill: leave it
+            else:
+                nxt["boxes"].pop(0)
+                moved += 1
+        report.pulled += moved
+        if not moved:
+            break
+
+    # 4. A short final page cannot be filled from a page after it - there is none. Its
+    #    stories go back into the pages before, which almost always have room, and the
+    #    empty page is dropped rather than printed as a near-blank sheet.
+    while len(pages) > 1:
+        last = pages[-1]
+        if not last.get("boxes") or _page_fill(last, design) >= 0.60:
+            break
+        homeless = list(last["boxes"])
+        placed = 0
+        for box in homeless:
+            for page in reversed(pages[:-1]):
+                page["boxes"].append(box)
+                if _page_fill(page, design) <= FILL_TARGET_HIGH:
+                    placed += 1
+                    break
+                page["boxes"].pop()
+        if placed == len(homeless):
+            pages.pop()
+            report.pulled += placed
+        else:
+            # put back whatever did not fit and stop trying
+            for box in homeless[placed:]:
+                last["boxes"].append(box)
+            break
+
+    # 5. state what is left
     for page in pages:
         fill = _page_fill(page, design)
         box = _picture_box(page)

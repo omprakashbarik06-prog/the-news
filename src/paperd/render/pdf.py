@@ -138,6 +138,9 @@ def _box_geometry(box: dict) -> tuple[float, float]:
     ci = float(box.get("ci") or 0)
     image = (box.get("image_path") or "").strip()
     photo_pt = 0.0
+    if image and image.startswith("held:"):
+        # a strip, not a slot: there is no photograph to show
+        return max(20.0, (ci / cols) * 72.0 + 14.0), 14.0
     if image:
         span = DEFAULT_GRID.span_width_pt(cols)
         photo_pt = max(span / _photo_aspect(image),
@@ -313,14 +316,16 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             except Exception:                 # a corrupt file must not kill the page
                 photo_height = 0.0
         if not photo_height:
-            # nothing we are allowed to print: say so in the space, do not fake it
-            c.setStrokeColor(HexColor("#cfcfcf"))
-            c.setLineWidth(0.6)
-            c.rect(x, y - photo_h, available_w, photo_h, stroke=1, fill=0)
-            c.setFont(fonts["sans_label"].name, 7)
+            # nothing we are allowed to print: a one-line note, not a hole. A held
+            # picture used to reserve a photograph's worth of white space, which is
+            # what left pages ending two-thirds down.
+            c.setFont(fonts["sans_label"].name, 6.5)
             c.setFillColor(HexColor("#8a8a8a"))
-            c.drawString(x + 6, y - 12,
-                         "photograph held - the source image host did not answer")
+            c.drawString(x, y - 9, "\u25a1 photograph not available")
+            c.setFillColor(black)
+            y -= 14
+            photo_height = 0.0
+            photo_h = 0.0
         # a slot whose shape is not a photograph's shape is a bug upstream: refuse it
         # rather than printing a sliver
         if photo_height and not (1.2 <= available_w / photo_height <= 2.4):
