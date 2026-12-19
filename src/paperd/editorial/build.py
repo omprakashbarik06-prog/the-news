@@ -52,21 +52,30 @@ class EditorialReport:
                 f"ci={self.ci_used:.0f}/{self.ci_available:.0f} score={self.total_score:.2f}")
 
 
+#: Columns added after the first release. A database cached between runs predates
+#: them, and a SELECT that names a missing column takes the whole stage down.
+LATE_COLUMNS = (
+    ("plan_slots", "page_section", "VARCHAR(64) DEFAULT ''"),
+    ("stories", "independent", "INTEGER DEFAULT 0"),
+)
+
+
 def _ensure_page_section_column(session) -> None:
-    """Add ``plan_slots.page_section`` to a database restored from an earlier run.
+    """Add the columns a cached database from an earlier run is missing.
 
     The workflow caches the database between editions, so a column added today is
-    missing from the file tomorrow's run starts with. A schema change that takes the
-    6am paper down is worse than one that heals itself.
+    absent from the file tomorrow's run starts with. This runs first in the editorial
+    because that is the first stage to SELECT a Story - the cluster stage heals itself
+    too, but it never gets the chance if the editorial has already died on the query.
     """
     from sqlalchemy import text
 
-    try:
-        session.execute(text(
-            "ALTER TABLE plan_slots ADD COLUMN page_section VARCHAR(64) DEFAULT ''"))
-        session.commit()
-    except Exception:
-        session.rollback()
+    for table, column, ddl in LATE_COLUMNS:
+        try:
+            session.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            session.commit()
+        except Exception:
+            session.rollback()
 
 
 def load_pages(slots_scale: float | dict[str, float] = 1.0) -> list[dict]:
