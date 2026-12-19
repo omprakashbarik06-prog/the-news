@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from paperd.layout.grid import DEFAULT_GRID
 from paperd.qa.measure import DEFECT_BELOW, measure_box
 
 BLOCKER = "blocker"
@@ -72,6 +73,41 @@ class GateReport:
         verdict = "PASS" if self.passed else "REFUSED"
         return (f"{verdict} pages={self.pages} boxes={self.boxes} "
                 f"blockers={len(self.blockers)} quality={len(self.quality)}")
+
+
+#: Two boxes may not share more than this much of a page. A couple of points is a
+#: descender touching a headline; more than that is two stories printed on top of each
+#: other, which a reader sees at once and no fill percentage excuses.
+OVERLAP_TOLERANCE_PT = 2.0
+
+
+def _boxes_overlap(a: dict, b: dict, *, side_pt: float, gutter_pt: float) -> float:
+    """Vertical overlap between two explicitly placed boxes, in points.
+
+    Only meaningful for a column-placed model, where every box carries x_in, y_in and
+    depth_in. A row-placed box has no fixed height until the renderer draws it, so
+    those pages are skipped rather than guessed at.
+    """
+    try:
+        ax, ay = float(a["x_in"]), float(a["y_in"])
+        bx, by = float(b["x_in"]), float(b["y_in"])
+        ad, bd = float(a.get("depth_in") or 0.0), float(b.get("depth_in") or 0.0)
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    if ad <= 0 or bd <= 0:
+        return 0.0
+
+    def span(box: dict, x_in: float) -> tuple[float, float]:
+        cols = max(1, int(box.get("cols") or 1))
+        width = cols * side_pt + (cols - 1) * gutter_pt
+        left = x_in * 72
+        return left, left + width
+
+    a0, a1 = span(a, ax)
+    b0, b1 = span(b, bx)
+    if a0 >= b1 - 1 or b0 >= a1 - 1:          # different columns, no shared ink
+        return 0.0
+    return min((ay + ad) * 72, (by + bd) * 72) - max(ay * 72, by * 72)
 
 
 def gate(model: dict, design, *, strict: bool = False) -> GateReport:
@@ -132,6 +168,23 @@ def gate(model: dict, design, *, strict: bool = False) -> GateReport:
                 if box.get("signed") or (box.get("byline") or "").strip():
                     report.add("signed editorial", BLOCKER,
                                f"editorial carries a byline: {box.get('byline')!r}", number)
+
+            # Two boxes on one page may not occupy the same ink. This is the check
+            # that would have caught the picture-geometry bug before a reader saw it:
+            # 131 overlapping text elements passed every other test we had.
+            for other in boxes[boxes.index(box) + 1:]:
+                if other is box:
+                    continue
+                overlap = _boxes_overlap(
+                    box, other,
+                    side_pt=float(DEFAULT_GRID.measure_pt),
+                    gutter_pt=float(DEFAULT_GRID.gutter_pt))
+                if overlap > OVERLAP_TOLERANCE_PT:
+                    report.add("overlapping boxes", BLOCKER,
+                               f"{box.get('headline', '')[:24]!r} and "
+                               f"{other.get('headline', '')[:24]!r} share {overlap:.0f}pt",
+                               number)
+                    break
 
             # no copy at all
             if not (box.get("text") or "").strip():

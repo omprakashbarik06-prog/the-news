@@ -98,16 +98,34 @@ def measure_pdf(path: Path) -> FillReport:
             return report
 
         for number, page in enumerate(doc, 1):
+            # Page 1 carries the masthead, so its body starts lower than every other
+            # page. Measuring it from the standard top understates the front page.
+            page_top = top
+            if number == 1:
+                masthead = [b for b in page.get_text("dict")["blocks"]
+                            if b.get("type") == 0
+                            and max((s["size"] for l in b["lines"]
+                                     for s in l["spans"]), default=0) > 30]
+                if masthead:
+                    page_top = max(b["bbox"][3] for b in masthead) + 6
             words = [w for w in page.get_text("words")
-                     if top - 2 < w[1] < bottom + 2 and not w[4].isdigit()]
+                     if page_top - 2 < w[1] < bottom + 2 and not w[4].isdigit()]
+            # A picture occupies its column exactly as copy does. Measuring words
+            # alone reads a column filled by a photograph as empty.
+            pictures = [r for img in page.get_images(full=True)
+                        for r in page.get_image_rects(img[0])
+                        if r.height > 12 and r.y0 < bottom + 2 and r.y1 > page_top - 2]
             fills: list[float] = []
             empty = 0
             for x0, x1 in columns:
                 inside = [w for w in words if w[0] >= x0 - 4 and w[2] <= x1 + 4]
-                if not inside:
+                ink = [w[3] for w in inside]
+                ink += [min(r.y1, bottom) for r in pictures
+                        if r.x0 < x1 and r.x1 > x0]
+                if not ink:
                     empty += 1
-                low = max((w[3] for w in inside), default=top)
-                fills.append((low - top) / frame * 100)
+                low = max(ink, default=page_top)
+                fills.append((low - page_top) / max(1.0, bottom - page_top) * 100)
             report.pages.append(PageFillMeasurement(
                 page=number, fill=sum(fills) / len(fills), empty_columns=empty))
     return report

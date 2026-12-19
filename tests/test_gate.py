@@ -95,3 +95,44 @@ def test_a_headline_below_its_ladder_is_flagged():
 def test_the_summary_says_refused_when_a_blocker_exists():
     report = gate({"pages": [page(boxes=[box(text="")])]}, DESIGN)
     assert "REFUSED" in report.summary()
+
+
+def test_two_boxes_on_top_of_each_other_are_a_blocker():
+    """Geometric overlap is the check that would have caught the picture bug.
+
+    A released edition carried 131 overlapping text elements and every other check we
+    had passed it: fill was high, no story was missing, nothing was uncredited. Text
+    printed on text is a blocker.
+    """
+    from paperd.layout.design import load_design
+    from paperd.qa.gate import BLOCKER, gate
+
+    body = " ".join(["word"] * 120)
+
+    def box(n: int, y: float) -> dict:
+        return {"story_id": n, "slot": f"s{n}", "cols": 4, "ci": 10.0,
+                "kind": "standard", "headline": f"Story {n}", "size": 20,
+                "lines": [f"Story {n}"], "devices": [], "words": 120, "text": body,
+                "x_in": 0.0, "y_in": y, "depth_in": 10.0,
+                "continues_from": None, "continues_to": None}
+
+    stacked = {"pages": [{"page": 1, "section": "front", "folio": "F 1",
+                          "colour": "#111", "boxes": [box(1, 0.0), box(2, 4.0)]}]}
+    report = gate(stacked, load_design())
+    blockers = [f for f in report.findings if f.severity == BLOCKER]
+    assert any("overlap" in f.check for f in blockers), [f.check for f in report.findings]
+
+    # the same two boxes stacked cleanly are not a blocker
+    clean = {"pages": [{"page": 1, "section": "front", "folio": "F 1",
+                        "colour": "#111", "boxes": [box(1, 0.0), box(2, 10.4)]}]}
+    report = gate(clean, load_design())
+    assert not [f for f in report.findings if "overlap" in f.check]
+
+
+def test_boxes_in_different_columns_do_not_overlap():
+    from paperd.qa.gate import _boxes_overlap
+
+    left = {"x_in": 0.0, "y_in": 0.0, "depth_in": 10.0, "cols": 4}
+    right = {"x_in": 7.0, "y_in": 0.0, "depth_in": 10.0, "cols": 4}
+    assert _boxes_overlap(left, right, side_pt=115.2, gutter_pt=10.0) == 0.0
+    assert _boxes_overlap(left, dict(left, y_in=5.0), side_pt=115.2, gutter_pt=10.0) > 0

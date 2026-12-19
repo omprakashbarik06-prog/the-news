@@ -129,3 +129,31 @@ def test_the_table_is_created_on_a_database_that_never_had_it(tmp_path):
         record(session, measure_pdf(pdf), dt.date(2026, 12, 19), pdf)
         assert "page_fills" in inspect(engine).get_table_names()
         assert len(history(session, limit=5)) == 1
+
+
+def test_a_picture_fills_its_column(tmp_path):
+    """A column occupied by a photograph is not an empty column.
+
+    Measuring words alone read a picture-only column as zero, which understated every
+    page that carried a big picture.
+    """
+    from PIL import Image as _Image
+
+    from paperd.qa.fill import measure_pdf
+
+    photo = tmp_path / "photo.jpg"
+    _Image.new("RGB", (1200, 800), (90, 90, 90)).save(photo)
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=380 * 72 / 25.4, height=545 * 72 / 25.4)
+    # a picture down the first column and nothing else on the page
+    page.insert_image(pymupdf.Rect(45, 60, 150, 1400), filename=str(photo))
+    path = tmp_path / "picture.pdf"
+    doc.save(path)
+    doc.close()
+
+    report = measure_pdf(path)
+    assert report.pages
+    first_column = report.pages[0].fill
+    # the picture alone cannot make the page 90% full, but it must not read as zero
+    assert first_column > 5, f"a column holding a picture measured {first_column:.1f}%"

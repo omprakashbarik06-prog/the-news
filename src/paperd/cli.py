@@ -1084,6 +1084,10 @@ def cmd_render(args: argparse.Namespace) -> int:
         print(f"  boxes whose copy did not fit: {len(report.overflow_boxes)}")
         for line in report.overflow_boxes[:5]:
             print(f"    {line}")
+        # A renderer that draws a page it knows is wrong and exits 0 is lying to the
+        # workflow that called it. Overflow is a failure, not a note.
+        if args.strict:
+            return 1
     return 0
 
 
@@ -1319,6 +1323,8 @@ def build_parser() -> argparse.ArgumentParser:
     render = sub.add_parser("render", help="stage 9: draw the page model as a PDF")
     render.add_argument("--model", default="data/pages.json", help="page model to draw")
     render.add_argument("--out", default="data/edition.pdf")
+    render.add_argument("--strict", action="store_true",
+                        help="exit non-zero when any box's copy did not fit")
     render.set_defaults(func=cmd_render)
 
     measure = sub.add_parser("measure", help="stage 8: measure column fill and correct it")
