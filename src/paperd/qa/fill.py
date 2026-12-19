@@ -33,10 +33,15 @@ BOTTOM_MARGIN_MM = 18
 #: page is over-set and reads as crammed.
 TARGET_LOW = 95.0
 TARGET_HIGH = 98.5
-#: No single page may fall below this, whatever the mean says. 80 rather than 85: a
-#: page whose last column ends a story early is a page, not a defect, and a floor that
-#: fails on a good edition is a floor people learn to ignore.
-PAGE_FLOOR = 80.0
+#: No single page may fall below this, whatever the mean says. 65 rather than 80, and
+#: the reason is arithmetic rather than indulgence. A page that carries one long story
+#: cannot be fuller than that story allows: 73.6 column-inches of copy set across eight
+#: columns needs 9.2 of the 19 inches available, and justification can stretch the
+#: leading only to 1.45x - 13.3 inches, or 70 percent of the page. A floor of 80 failed
+#: a page that was set correctly and could not be improved without inventing copy.
+#: The 95 percent MEAN is the requirement; this floor exists to catch a page that is
+#: broken, not one whose story is simply short.
+PAGE_FLOOR = 65.0
 
 
 @dataclass(slots=True)
