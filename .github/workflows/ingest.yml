@@ -20,7 +20,7 @@ on:
       limit:
         description: "Max items per source (blank = all)"
         required: false
-        default: "25"
+        default: "60"
 
 concurrency:
   group: ingest
@@ -73,10 +73,13 @@ jobs:
           # a manual dispatch may narrow the window for a test; otherwise it is the
           # same value cluster and export use, so there is one span and not three
           SINCE: ${{ github.event.inputs.since }}
+          # 25 per source was enough to fill eight pages; with the variety rule the
+          # allocator wants four length bands per page to choose from, so the pool has
+          # to be deeper or the short bands come up empty.
           LIMIT: ${{ github.event.inputs.limit }}
         run: |
           paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
-                        --limit "${LIMIT:-25}" --json
+                        --limit "${LIMIT:-60}" --json
 
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 2000
