@@ -5,21 +5,45 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-An end-to-end automated newspaper. Four stages:
+An end-to-end automated newspaper. It builds itself every morning at 06:00 IST and
+publishes the edition to GitHub Releases.
 
 | # | Stage | State |
 |---|-------|-------|
-| 1 | **Ingest** - pull stories from RSS, Google News, Bing News, GDELT and newsletters, obeying robots.txt, with a cheap pass and a separate body pass | **working** |
-| 2 | **Normalise** - extraction ladder (JSON-LD to feed), boilerplate out, canonical URL, dedupe, desk | **working** |
-| 3 | Cluster - merge the twelve copies of one wire story into one story with twelve members | next |
-| 4 | Enrich - entities, novelty against the last seven editions | next |
-| 5 | Editorial - score, allocate to pages and slots | planned |
-| 6 | Copy desk - trim each story to its column-inch budget | planned |
-| 7-8 | Compose and measure - fill every column to 92-98 percent | planned |
-| 9-10 | Render and gate - PDF, then veto if it is broken | planned |
+| 1 | **Ingest** — pull stories from RSS, Google News, Bing News, GDELT and newsletters, obeying robots.txt, with a cheap pass and a separate body pass | **working** |
+| 2 | **Normalise** — extraction ladder (JSON-LD to feed), boilerplate out, canonical URL, dedupe, desk | **working** |
+| 3 | **Cluster** — merge the twelve copies of one wire story into one story with twelve members | **working** |
+| 4 | **Enrich** — entities, and a new / followup / repeat verdict against the last seven editions | **working** |
+| 5 | **Editorial** — filter, score, allocate to pages and slots, with a reason for every story that missed | **working** |
+| 6 | **Copy desk** — clean, structure, house style, fit each slot to its column inches | **working** |
+| 7 | **Layout** — column flow: eight cursors per page, each story set into the columns it spans | **working** |
+| 8 | **Measure** — real line-breaker fill per box, then a three-pass adjust ladder | **working** |
+| 9 | **Render** — broadsheet PDF, photographs at print resolution, 300 dpi | **working** |
+| 10 | **Gate** — refuse to publish a page that is wrong, then measure fill from the PDF | **working** |
 
-Stage 1 is what exists here. It writes one SQLite file (or Postgres, one env var
-away) plus a JSONL hand-off, and every later stage reads only those.
+Everything runs from one SQLite file (or Postgres, one env var away). Each stage reads
+only what the one before it wrote, so any stage can be run alone and inspected.
+
+## The daily edition
+
+```
+06:00 IST  cron 30 0 * * *   (GitHub cron is UTC; 00:30 UTC is 06:00 IST)
+  ingest 24h across 141 sources     yesterday 06:00 → today 06:00
+  media backfill                    fetch pictures for anything new
+  cluster → enrich → editorial → copy desk
+  layout → autofit → render
+  measure → gate                    refuse a broken page
+  paperd fill                       measure column depth, record it, fail below 95%
+  release The-News-DD-MM-YY         the PDF, downloadable from Releases
+  retire releases older than 90 days
+```
+
+The release name and the file share the date: `The-News-19-12-26` /
+`The-News-19-12-26.pdf`. The last 90 days are kept; older releases and their tags are
+deleted, so the Releases page is a rolling three-month archive.
+
+Setup for the publishing path — the five secrets, the Drive folder and the traps — is
+in [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ---
 
@@ -36,10 +60,23 @@ paperd sources verify           # check every feed URL answers with items
 paperd ingest --since 24h       # fetch, extract, dedupe, classify, store
 paperd stats                    # what is in the database
 paperd export --out data/edition.jsonl --since 48h --min-words 150
+
+# the whole paper, end to end
+paperd cluster --since 24h --edition-date $(date +%F)
+paperd enrich --edition-date $(date +%F)
+paperd editorial --edition-date $(date +%F)     # why each story missed, if it did
+paperd copydesk --edition-date $(date +%F)
+paperd layout --edition-date $(date +%F) --out data/pages.json
+paperd autofit --model data/pages.json
+paperd render --model data/pages.json --out data/edition.pdf
+paperd measure --model data/pages.json
+paperd gate --model data/pages.json
+paperd fill --pdf data/edition.pdf              # column depth, recorded
 ```
 
-A first run over the ~68 enabled sources takes about two minutes and yields
-~200 stories, most of them with a real body (the premium feeds are dek-only by
+A first run over the 141 enabled sources takes about ten minutes at 100 items a source
+and yields ~2,000 articles, most of them with a real body (the premium feeds are
+dek-only by
 design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 
 ## Commands
@@ -60,9 +97,12 @@ design - see [Premium and paywalled outlets](#premium-and-paywalled-outlets)).
 | `paperd editorial [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 5: filter, score, allocate the eight pages, and report why each story missed |
 | `paperd copydesk [--edition-date YYYY-MM-DD] [--dry-run]` | Stage 6: strip boilerplate, structure, apply house style, fit each slot to its column inches |
 | `paperd layout [--edition-date YYYY-MM-DD] [--out data/pages.json]` | Stage 7: compose pages against the template library and write the page model |
-| `paperd render [--model data/pages.json] [--out data/edition.pdf]` | Stage 9: draw the page model as an A3 PDF |
+| `paperd render [--model data/pages.json] [--out data/edition.pdf]` | Stage 9: draw the page model as a broadsheet PDF, 380 x 545 mm |
 | `paperd measure [--model data/pages.json]` | Stage 8: measure column fill, correct what can be corrected, report the rest |
 | `paperd gate [--model data/pages.json] [--strict] [--verbose]` | Stage 10: refuse to ship a page that is wrong |
+| `paperd autofit [--model data/pages.json] [--passes N]` | The dynamic handler: fill each page, then finalise it |
+| `paperd fill [--pdf data/edition.pdf] [--min 95] [--history N]` | Measure how full every column is, **record it**, print the trend, fail outside the band |
+| `paperd media [--limit N]` | Backfill pictures for stories already stored |
 | `paperd stats` | Counts by section, source and day |
 | `paperd export --out FILE [--since 48h] [--sections ...] [--min-words N] [--personal-edition]` | JSONL hand-off; refuses personal-only copy without the flag |
 | `paperd runs` | Recent ingest runs with per-source outcome |
@@ -558,6 +598,115 @@ flagged 13 pt briefs, which are correctly 13 pt. Each box is now measured agains
 own ladder - which also exposed that the composer was fitting headlines with one kind
 and recording another, so the model now says which ladder it actually used.
 
+## How a page is filled
+
+A row is only as tall as its tallest story, so every shorter neighbour leaves a hole
+beneath it. Measured on a real edition that wasted a third of the page area: the copy
+would have fitted in eleven pages while the packer produced twenty.
+
+Stories are set **down columns** instead, the way a compositor sets a page:
+
+* eight cursors per page, each at the depth its column has reached;
+* each story placed in the shallowest run of columns it spans;
+* those columns advance by the story's own depth, so the next story starts exactly
+  where they have reached - nothing is left under a shorter story.
+
+Five things make it work, and each was found by measuring rather than reasoning:
+
+1. **Biggest story first.** Bin-packing by size is what leaves the small items free to
+   plug the inches at the foot of a page. Editorial order turns the page with three
+   inches unused because the next story is five deep.
+2. **Continuations wait; they do not turn the page.** A story may not appear twice on
+   one page, but turning the page for its continuation stranded everything above it.
+   The continuation is deferred and the page carries on.
+3. **Gaps get plugged** by a shorter story from further back.
+4. **Pages get evened out** - stories move off the fullest pages onto the emptiest,
+   never so many that the donor drops below the band, or one hole becomes two.
+5. **Every column gets a story.** A column with nothing in it is a white stripe; the
+   story above widens to take it.
+
+The last story in each column is then led out to the foot, so a column does not end
+where its copy happened to stop.
+
+### Variety on every page
+
+Pages filled purely by score per column inch read flat - every story the same length.
+Candidates are banded by length and each slot prefers the band the page does not have
+yet, falling back to score when that band is empty:
+
+| Band | Words |
+|---|---|
+| high | 700+ |
+| medium | 350-700 |
+| low | 150-350 |
+| very low | under 150 |
+
+A page with no long read is better than a page with a hole, so the band is a
+preference and never an override.
+
+### "Continued on page N"
+
+A story that runs past the page carries a pointer both ways: **"Continued on page 7"**
+in a line reserved below its copy, and **"Continued from page 3"** under the tail's
+headline. A long read can split into more than one continuation, so the head points at
+the **first** piece and each later piece points at the one before it - a chain the
+reader can follow.
+
+The page numbers are derived **after** packing, from where the boxes actually landed.
+Written during composition they named pages the story never reached: measured on a
+released edition, 62 of 70 pointers sent the reader to the wrong page.
+
+## Fill: measured, recorded, enforced
+
+Ink depth lies. A page can reach the bottom margin while half of it is white, because a
+picture slot was reserved and left empty. `paperd fill` measures the thing the reader
+sees - for every column, how far down the page the type actually runs.
+
+The numbers are **recorded in the database**, one row per page per edition, and the
+database is cached between runs, so every edition leaves a record:
+
+```
+$ paperd fill --pdf data/edition.pdf
+fill: 18 pages, mean 93.1%, worst page 78.2%, 0 empty column(s)
+  recorded 18 page(s) for 2026-12-19
+  recent editions:
+    2026-12-19  mean  93.1%  worst  78.2%  18 pages  <-- below target
+```
+
+The target band is **95-98.5%** with no page under **80%**. The command exits non-zero
+outside it, so the workflow refuses to publish a thin paper. The table is created on
+demand, so a database cached before the table existed does not break the run.
+
+## What the audits found
+
+Two external reviews of this repository produced findings that were reproduced here and
+fixed. They are recorded because each one was a class of bug, not a one-off.
+
+**The packer assumed every photograph was 3:2.** `natural = width_in / 1.5` while the
+renderer drew the file's real shape. A portrait picture placed in eight columns
+reserved 2.78 in and drew 11.48 in - **8.69 inches** more than its slot - so every story
+below it was placed too high. On one released edition 26 of 111 boxes had a picture
+taller than its space. `paperd/layout/picture.py` now holds the only picture geometry,
+used by the packer and the renderer both, and the renderer crops to the height reserved.
+
+**A page lead was fitted in one font and printed in another.** Headlines were fitted
+with the display face for a page lead, but the box was labelled `inner_lead` and the
+renderer only knew `lead`, so it printed the serif. Measured in one font, drawn in
+another.
+
+**Both continuation pointers were drawn before the copy**, so the copy printed on them.
+They are furniture now.
+
+**No box was ever clamped.** The renderer passed `bottom=None` for any box with a story
+beneath it, so a box drew at its natural height whatever room it had been given. It now
+clamps to the higher of the story below and the room the packer allotted, recorded per
+box as `depth_in`.
+
+Together these took a released edition from **131 overlapping text elements to zero**.
+The fill number fell when they were fixed - 95.6% to 93.1% - because copy overflowing
+its box had been counted as column depth. A column is not 98 percent full when its last
+lines are printed over the next headline.
+
 ## Design decisions
 
 **SQLite by default, Postgres by env var.** Ingest is a single-writer workload;
@@ -683,7 +832,7 @@ supported path and no third-party tokens are stored.
 
 ## Sources
 
-`config/sources.yaml` - 68 enabled feeds:
+`config/sources.yaml` - 141 enabled feeds:
 
 * **Primary reporting** (weight 1.3-1.6): 12 The Hindu section feeds including a
   dedicated Odisha feed, **6 The Hindu BusinessLine feeds** (home, economy,
@@ -839,6 +988,11 @@ Per-source options:
 | `feed_state` | ETag, Last-Modified, last status, error, consecutive failures, totals |
 | `ingest_runs` | One row per run: counts, per-source outcome, errors |
 | `duplicate_candidates` | Near-duplicate pairs with Hamming distance |
+| `stories` | One row per clustered story, with its member articles and a corroboration count |
+| `media` | One row per picture: source URL, stored path, dimensions, credit, and whether it passed the strict gate |
+| `plan_slots` | Stage 5/6 output: the story placed in each page slot, with its fitted copy |
+| `plan_rejections` | Why each story did not make the edition - the reason, not a silent drop |
+| `page_fills` | How full each page of each edition actually was, measured from the finished PDF |
 
 ---
 
@@ -872,6 +1026,12 @@ defaults.
 | `PAPERD_USER_AGENT` | `TheNewsBot/0.1 (+repo url)` | Identify your bot; put a real contact here |
 | `PAPERD_CONCURRENCY` | `12` | Max concurrent requests overall |
 | `PAPERD_PER_HOST_DELAY` | `2.0` | Minimum seconds between requests to one host (0 = fast path, for a personal edition) |
+| `PAPERD_MEDIA_DIR` | `data/media/` | Where downloaded photographs are stored |
+
+The edition window is one value - `EXPORT_WINDOW: 24h` in the workflow - and it drives
+ingest, cluster and export, so the paper can never be built from a span the fetch did
+not cover. A relative window is deliberate: if GitHub starts the run late, a relative
+window leaves no gap, while two fixed timestamps would drop the minutes between them.
 | `PAPERD_REQUEST_TIMEOUT` | `20` | Seconds |
 | `PAPERD_MAX_RETRIES` | `3` | Attempts for 429/5xx and timeouts (connect failures fail fast) |
 | `PAPERD_FETCH_BODIES` | `1` | `0` to ingest deks only |
@@ -906,7 +1066,7 @@ URL or blocked you.
 ## Testing
 
 ```bash
-pytest            # 104 tests, offline, no network
+pytest            # 255 tests, offline, no network
 ```
 
 Fixtures in `tests/fixtures/` are real trimmed feeds (The Hindu, TOI, Google
@@ -937,38 +1097,68 @@ Postgres, set `PAPERD_DATABASE_URL` as a repository secret and drop the
 
 ## Known limits
 
+Honest list, measured rather than hoped for.
+
+* **103 boxes clip their last paragraph.** The largest remaining defect. With the
+  clamp in place, over-allotted copy is clipped at the box's foot instead of printed
+  over the story below. The fix is the composer giving a picture story fewer words per
+  slot; the gate reports it on every run as a quality finding, not a blocker.
+* **Fill is 93.1% mean, not 95%.** The gate's target is 95-98.5%; the current edition
+  measures below it, so `paperd fill` fails and the workflow refuses to publish until
+  it is raised. That is the gate doing its job.
 * **No paywall circumvention.** The ingest fetches what a feed offers and what a
   public page serves; it never logs in, replays a cookie or touches an archive.
-  robots.txt *is* obeyed. Confirm you have the
-  right to republish each source before printing it - that is an operator
-  decision, and stage 2 should record the rights status per source. The Economist,
-  WSJ and FT are configured dek-only for exactly this reason.
-* **Some feeds could not be verified live** from the build environment (NDTV via
-  FeedBurner, Indian Express, Hindustan Times, Mint, Business Standard, The Wire,
-  Scroll, BBC, Guardian, The Hindu BusinessLine, The Economist, WSJ, FT, GDELT,
-  Substack). Their adapters and parsers are covered by fixtures, and their URLs
-  come from the publishers' own RSS pages, but run `paperd sources verify` once
-  on your machine - it prints HTTP status and item count per source.
-* **Near-duplicate search is in-memory over the last 5 days** (max 5,000 rows).
-  Fine at ~1,000 stories/day; beyond that, add SimHash banding or a vector index.
-* **No image download** - only the lead image URL is recorded.
-* **The wheel ships no config.** `config/*.yaml` lives in the checkout, not in
-  the package: run the CLI from a clone (as the CI `test` job does). Without the
-  files the desk classifier falls back to its built-in defaults and no sources load -
-  it degrades, it does not crash.
-* **English only** in the current taxonomy; the schema has a `language` column
-  and the extractor is Unicode-safe, so an Odia edition is a config problem, not
-  a rewrite.
+  robots.txt *is* obeyed. Confirm you have the right to republish each source before
+  printing it - that is an operator decision, and stage 2 records the rights status
+  per source. The Economist, WSJ and FT are configured dek-only for exactly this
+  reason.
+* **25 sources answer 403 from datacenter IPs** (Indian Express, Business Standard,
+  most Substacks). They work from a residential connection or via the IMAP lane. Four
+  return 404 (`prs-india`, `insight-ne`, `scroll-india-fix`, `common-ground`).
+  `paperd doctor` reports coverage by cause rather than pretending.
+* **Sandbox egress blocks the picture hosts** (`th-i.thgim.com`, `static.toiimg.com`),
+  so photographs can only be fetched on CI or a normal machine. `paperd media` backfills
+  anything missed; the run drains up to 2000 stories a pass.
+* **Near-duplicate search is in-memory over the last 5 days** (max 5,000 rows). Fine at
+  ~1,000 stories/day; beyond that, add SimHash banding or a vector index.
+* **The wheel ships no config.** `config/*.yaml` lives in the checkout, not in the
+  package: run the CLI from a clone. Without the files the desk classifier falls back to
+  its built-in defaults and no sources load - it degrades, it does not crash.
+* **English only** in the current taxonomy; the schema has a `language` column and the
+  extractor is Unicode-safe, so an Odia edition is a config problem, not a rewrite.
+* **Scheduled runs can be late.** GitHub delays cron by up to ~15 minutes at busy times,
+  and disables schedules after 60 days of repository inactivity. Any commit re-enables
+  it.
 
 ## Roadmap
 
-1. **Ingest** - done.
-2. **Editorial**: story scoring (freshness, source weight, section mix, topic
-   balance), quota per page, column-length budgeting, then trimming each story to
-   its allotted words without losing the lede.
-3. **Layout**: page grid, column flow, headline sizing, image placement, standing
-   elements (masthead, folio, briefs, weather).
-4. **Render**: PDF with embedded fonts, then a diff-friendly edition archive.
+Done, in the order it was built:
+
+1. **Ingest and normalise** - 144 sources, extraction ladder, robots, dedupe.
+2. **Cluster, enrich, editorial** - stories, novelty, allocation with a reason per
+   rejection.
+3. **Copy desk** - house style, fitted to column inches, never trimmed against the
+   operator's wishes.
+4. **Layout** - column flow, variety mix, continuation chains.
+5. **Render** - broadsheet PDF, photographs at 300 dpi, ~6 MB an edition.
+6. **Measure, gate, fill** - box fill, blockers, and column depth recorded per edition.
+7. **Publishing** - a release every morning at 06:00 IST, 90-day retention.
+
+Next, in the order I would take them:
+
+1. **Stop the clipping.** 103 boxes lose their last paragraph. The composer must give a
+   picture story fewer words per slot rather than letting the copy overrun, which is
+   also the shortest route to 95% fill.
+2. **Fill measurement that counts pictures.** `paperd fill` reads words only, so a
+   column filled by a photograph measures as empty. It should count the union of text
+   and image intervals per column.
+3. **One fill definition.** `qa.measure`, `autofit._page_fill` and `_pack_columns.fill_of`
+   still mean three different things. They should all defer to the PDF measurement.
+4. **A geometric overlap check in the gate.** Nothing currently measures collisions; an
+   edition could publish with text on text and the gate would pass it.
+5. **Delete `_pack()`.** The row packer is dead code - nothing calls it - and it carries
+   its own copy of the continuation reconciliation, which is how a fix once landed in
+   the wrong function.
 
 ## License
 
