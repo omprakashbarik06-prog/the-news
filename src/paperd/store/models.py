@@ -331,7 +331,11 @@ class PlanSlot(Base):
     story_id: Mapped[int | None] = mapped_column(
         ForeignKey("stories.id", ondelete="SET NULL"), default=None
     )
+    #: the story's own desk - what it IS
     section: Mapped[str] = mapped_column(String(64), default="")
+    #: the section the page carries - where it is SET. A Nation page keeps this
+    #: whatever the stories on it are called, so the folio never lies.
+    page_section: Mapped[str] = mapped_column(String(64), default="")
     target_ci: Mapped[float] = mapped_column(Float, default=0.0)
     score: Mapped[float] = mapped_column(Float, default=0.0)
     above_fold: Mapped[bool] = mapped_column(Boolean, default=False)

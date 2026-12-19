@@ -52,6 +52,23 @@ class EditorialReport:
                 f"ci={self.ci_used:.0f}/{self.ci_available:.0f} score={self.total_score:.2f}")
 
 
+def _ensure_page_section_column(session) -> None:
+    """Add ``plan_slots.page_section`` to a database restored from an earlier run.
+
+    The workflow caches the database between editions, so a column added today is
+    missing from the file tomorrow's run starts with. A schema change that takes the
+    6am paper down is worse than one that heals itself.
+    """
+    from sqlalchemy import text
+
+    try:
+        session.execute(text(
+            "ALTER TABLE plan_slots ADD COLUMN page_section VARCHAR(64) DEFAULT ''"))
+        session.commit()
+    except Exception:
+        session.rollback()
+
+
 def load_pages() -> list[dict]:
     path = settings.config_dir / "pages.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -84,6 +101,7 @@ def _load_rows(session: Session, edition_date: dt.date | None):
 
 def build(session: Session, *, edition_date: dt.date | None = None,
           now: dt.datetime | None = None, dry_run: bool = False) -> EditorialReport:
+    _ensure_page_section_column(session)
     if isinstance(edition_date, str):
         edition_date = dt.date.fromisoformat(edition_date)
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -201,6 +219,7 @@ def build(session: Session, *, edition_date: dt.date | None = None,
             slot=placement.slot,
             story_id=placement.story_id,
             section=placement.section,
+            page_section=placement.page_section,
             target_ci=placement.target_ci,
             score=placement.score,
             above_fold=placement.above_fold,

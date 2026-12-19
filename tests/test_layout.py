@@ -218,8 +218,13 @@ def test_the_folio_names_the_edition_before_the_section():
     """Appendix B: identify the edition first, because city pages change content."""
     from paperd.layout.design import load_design
 
+    from paperd.layout.templates import SECTION_TITLES
+
     folio = load_design().folio("national", 4)
-    assert folio.index(load_design().edition_city) < folio.index("NATIONAL")
+    # the section's own name - "Nation", as The Hindu prints it - not the desk key
+    assert SECTION_TITLES["national"].upper() in folio, folio
+    assert folio.index(load_design().edition_city) < folio.index(
+        SECTION_TITLES["national"].upper())
 
 
 def test_an_inner_page_lead_is_a_step_down_from_the_front_page():

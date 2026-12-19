@@ -126,8 +126,28 @@ INNER_TEMPLATES = [
 ALL_TEMPLATES = FRONT_TEMPLATES + INNER_TEMPLATES
 
 #: Appendix B: the paper's running order, and which template family serves it.
-SECTION_ORDER = ["front", "city", "states", "national", "editorial", "opinion",
-                 "world", "business", "sport", "back"]
+#: The Hindu's weekday sequence, which this paper follows: the front page, then the
+#: nation, the states, the world, business, sport, and only then the editorial and
+#: opinion pages. Editorial before the news is not a newspaper, it is a magazine.
+SECTION_ORDER = ["front", "national", "states", "world", "business", "sport",
+                 "editorial", "opinion", "science", "technology", "city", "back"]
+
+#: What each section is called in the folio and in the page plan. The keys are what
+#: the classifier and the desk config use; these are what a reader sees.
+SECTION_TITLES = {
+    "front": "Front",
+    "national": "Nation",
+    "states": "States",
+    "world": "World",
+    "business": "Business",
+    "sport": "Sport",
+    "editorial": "Editorial & Opinion",
+    "opinion": "Opinion",
+    "science": "Science",
+    "technology": "Science & Technology",
+    "city": "City",
+    "back": "Back",
+}
 
 SECTION_TEMPLATE = {
     "front": "front_single_lead",

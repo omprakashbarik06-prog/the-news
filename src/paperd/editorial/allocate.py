@@ -80,10 +80,11 @@ class Placement:
     page: int
     slot: int
     story_id: int
-    section: str
+    section: str            # the story's own desk
     target_ci: float
     score: float
     above_fold: bool = False
+    page_section: str = ""  # the section the page carries
 
 
 @dataclass(slots=True)
@@ -249,6 +250,7 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
                 page=page_no, slot=slot_index, story_id=best.story_id,
                 section=best.section, target_ci=float(ci_used), score=best.score,
                 above_fold=above_fold,
+                page_section=str(page.get("section") or ""),
             ))
             plan.total_score += best.score
             plan.ci_used += float(ci_used)

@@ -75,8 +75,13 @@ class Design:
         return self.colour.get(section, "#1a1a1a")
 
     def folio(self, section: str, page: int) -> str:
+        # The name a reader knows, not the desk key: "Science & Technology", not
+        # "TECHNOLOGY". The Hindu prints section names, and so does this.
+        from paperd.layout.templates import SECTION_TITLES
+
+        title = SECTION_TITLES.get((section or "").lower(), (section or "news").title())
         return self.folio_format.format(
-            city=self.edition_city, section=(section or "news").upper(), page=page)
+            city=self.edition_city, section=title.upper(), page=page)
 
     # -- devices ----------------------------------------------------------
 

@@ -80,8 +80,17 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
     pages: dict[int, tuple[str, list[StoryCopy]]] = {}
     for number in sorted(by_page):
         entries = by_page[number]
+        # The page carries the section its template declares, not whatever most of
+        # its stories happen to be. Deriving it from the stories is how a continuation
+        # page came to be labelled FRONT, and how a page labelled Technology carried
+        # no technology at all.
+        declared = None
+        for slot, _ in entries:
+            declared = getattr(slot, "page_section", None)
+            if declared:
+                break
         sections = Counter(slot.section or "national" for slot, _ in entries)
-        section = sections.most_common(1)[0][0]
+        section = declared or sections.most_common(1)[0][0]
         if number == 1:
             section = "front"
         copies = [

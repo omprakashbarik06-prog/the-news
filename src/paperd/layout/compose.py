@@ -773,6 +773,29 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         if not moved:
             break
 
+    # ---- nothing floats in mid-page ----------------------------------------------
+    # A box with nothing above it in its own columns belongs at the top of the page.
+    # One was left at 7.7 inches on an otherwise empty last page: three inches of
+    # white above it, five columns of white beside it, and the cover pass below could
+    # not reach it because that pass only widens stories that start at the top.
+    for pg in pages:
+        for box in pg.boxes:
+            if float(box.y_in) == 0.0:
+                continue
+            start = int(round(box.x_in / (measure_in + gutter_in)))
+            span = range(start, start + max(1, box.cols))
+            above = False
+            for other in pg.boxes:
+                if other is box:
+                    continue
+                o_start = int(round(other.x_in / (measure_in + gutter_in)))
+                o_span = range(o_start, o_start + max(1, other.cols))
+                if set(span) & set(o_span) and float(other.y_in) < float(box.y_in):
+                    above = True
+                    break
+            if not above:
+                box.y_in = 0.0
+
     # ---- cover every column ------------------------------------------------------
     # A column with no story in it is a white stripe down the page. Widen the story
     # above it to take the column: the copy re-flows into one more column and the
