@@ -121,27 +121,58 @@ jobs:
             data/media
           key: paperd-${{ github.run_id }}
 
+      - name: Check the edition is optimised
+        # The renderer resamples photographs to print resolution and embeds them as
+        # JPEG. That is a behaviour, and behaviours drift - this refuses to publish an
+        # edition that has slipped back to lossless images or grown past the budget.
+        run: python scripts/check_pdf.py data/edition.pdf --max-mb 12
+
       - name: Publish the edition as a release
         # The PDF is the deliverable, so it goes where GitHub keeps deliverables: a
-        # release, one per day, downloadable from the Releases page on any device.
+        # release per day, downloadable from the Releases page on any device.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="edition-$(date -u +%F)"
+          # DD-MM-YY, computed in UTC. The run starts at 00:30 UTC, which is 06:00 IST
+          # on the same calendar day, so the UTC date is the IST date.
+          STAMP="$(date -u "+%d-%m-%y")"
+          TAG="The-News-${STAMP}"
+          ASSET="The-News-${STAMP}.pdf"
           TITLE="THE NEWS - $(date -u "+%d %B %Y")"
+
+          cp data/edition.pdf "$ASSET"
+          echo "publishing $ASSET as $TAG"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             # a re-run on the same day replaces the file instead of failing
-            gh release upload "$TAG" data/edition.pdf --clobber
+            gh release upload "$TAG" "$ASSET" --clobber
           else
-            gh release create "$TAG" data/edition.pdf \
+            gh release create "$TAG" "$ASSET" \
               --title "$TITLE" \
               --notes "The edition for $(date -u "+%d %B %Y").
 
-          Download edition.pdf below. It is a broadsheet, 380 x 545 mm, and opens in
-          any PDF reader or phone."
+          Download ${ASSET} below. It is a broadsheet, 380 x 545 mm, and opens in any
+          PDF reader or phone. Editions are kept for 90 days."
           fi
           gh release view "$TAG" --json url --jq '"release: " + .url'
+
+      - name: Retire releases older than 90 days
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CUTOFF="$(date -u -d "90 days ago" +%Y-%m-%d)"
+          echo "keeping releases published on or after $CUTOFF"
+          gh release list --limit 400 \
+            --json tagName,createdAt \
+            --jq '.[] | "\(.createdAt[0:10])\t\(.tagName)"' |
+          while IFS=$'\t' read -r created tag; do
+            if [[ "$created" < "$CUTOFF" ]]; then
+              echo "  retiring $tag (published $created)"
+              gh release delete "$tag" --yes --cleanup-tag
+            fi
+          done
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
