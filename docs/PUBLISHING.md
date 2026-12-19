@@ -8,9 +8,19 @@ device, with no email and no third-party credentials.
 
 **https://github.com/omprakashbarik06-prog/the-news/releases**
 
-Each release is tagged `edition-YYYY-MM-DD` and carries `edition.pdf`. Tap it on a
-phone and it opens in the PDF viewer. Every day's paper stays there, so the releases
-page becomes the archive.
+Each release is tagged **`The-News-DD-MM-YY`** and carries the PDF of the same name —
+`The-News-19-12-26.pdf` for 19 December 2026. Tap it on a phone and it opens in the
+PDF viewer.
+
+**The last 90 days are kept.** A cleanup step runs after every publish and retires
+anything older, tag included, so the releases page is a rolling three-month archive
+rather than an ever-growing pile.
+
+**Each PDF is about 5 MB, not 20.** Photographs are resampled to the resolution they
+are actually printed at — 300 dpi at the size they appear — and embedded as JPEG at
+quality 82, which is the point where artefacts stop being visible on newsprint. The
+same edition that weighed 21.8 MB with losslessly embedded images weighs 5.3 MB this
+way, at no visible cost. Ninety days is therefore roughly 450 MB of release assets.
 
 No secrets are needed. The workflow uses the repository's own `GITHUB_TOKEN`, and
 `permissions: contents: write` — already set.
@@ -24,7 +34,8 @@ No secrets are needed. The workflow uses the repository's own `GITHUB_TOKEN`, an
   cluster 24h, --until now
   enrich → editorial → copy desk
   layout → autofit → render → measure → gate
-  create the release with edition.pdf
+  create release The-News-DD-MM-YY with The-News-DD-MM-YY.pdf
+  retire any release older than 90 days
 ```
 
 ## Things worth knowing
@@ -41,6 +52,9 @@ No secrets are needed. The workflow uses the repository's own `GITHUB_TOKEN`, an
   re-enables it; if releases stop appearing, check that first.
 - **A re-run on the same day replaces the file** rather than failing on a duplicate
   tag (`gh release upload --clobber`).
+- **Dates are computed in UTC.** The run starts at 00:30 UTC, which is 06:00 IST on
+  the same calendar day, so the UTC date and the IST date agree — no off-by-one on
+  the file name.
 - **The database is cached between runs**, so each morning only the new day is
   fetched. Stories already covered yesterday return as `repeat` and are filtered out
   unless they are a genuine follow-up.

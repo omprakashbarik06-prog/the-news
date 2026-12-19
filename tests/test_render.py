@@ -297,3 +297,49 @@ def test_a_story_never_runs_into_the_next_one(tmp_path):
             gap = below[0] - above[1]
             assert gap >= 18, (
                 f"{gap:.1f} pt between {above[2][:24]!r} and {below[2][:24]!r}")
+
+
+def test_photographs_are_embedded_as_jpeg_not_losslessly(tmp_path):
+    """A PIL image object is embedded losslessly and the edition balloons.
+
+    Eleven of 39 pictures once came out as PNG and a single five-inch photograph
+    weighed 1.5 MB. Pictures are resampled to print resolution and handed to reportlab
+    as JPEG bytes now; this asserts the encoding, which is what actually decides size.
+    """
+    from PIL import Image
+
+    photo = tmp_path / "photo.jpg"
+    # a photograph-like image: gradients and noise, so it does not compress for free
+    im = Image.new("RGB", (2400, 1350))
+    px = im.load()
+    for y in range(0, 1350, 3):
+        for x in range(0, 2400, 3):
+            px[x, y] = ((x * 7) % 256, (y * 11) % 256, ((x + y) * 3) % 256)
+    im.save(photo, "JPEG", quality=95)
+
+    model = {"pages": [{"page": 1, "section": "front", "folio": "F · 1", "colour": "#111",
+                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 5, "ci": 40.0,
+                                   "kind": "lead", "headline": "A picture story",
+                                   "size": 30, "lines": ["A picture story"],
+                                   "devices": [], "words": 600,
+                                   "text": "Copy for the story.",
+                                   "image_path": str(photo),
+                                   "image_credit": "Photo: The Hindu"}]}]}
+    out = tmp_path / "pic.pdf"
+    render(model, out)
+
+    import pymupdf
+
+    with pymupdf.open(out) as doc:
+        assert len(doc) == 1
+        xrefs = [img[0] for img in doc[0].get_images(full=True)]
+        assert xrefs, "the picture must be embedded"
+        for xref in xrefs:
+            info = doc.extract_image(xref)
+            assert info["ext"] == "jpeg", (
+                f"picture embedded as {info['ext']} - lossless embedding is what made "
+                f"the edition 21.8 MB")
+
+        # and the file stays inside the budget the CI guard enforces
+        size_mb = out.stat().st_size / 1e6
+        assert size_mb < 2.0, f"{size_mb:.1f} MB for a single photograph"

@@ -147,6 +147,14 @@ def _box_geometry(box: dict) -> tuple[float, float]:
     return max(20.0, (ci / cols) * 72.0 + photo_pt + DESCENT_PAD), photo_pt
 
 
+#: A photograph is printed, not archived. 300 dpi at the size it appears is the
+#: standard for print; more is wasted bytes nobody can see.
+TARGET_DPI = 300
+#: JPEG quality for the embedded photograph. 82 is the point where compression
+#: artefacts stop being visible on newsprint.
+JPEG_QUALITY = 82
+
+
 def _photo_reader(path: str, width: float, height: float):
     """Crop the picture to the slot's shape and return a reader for it.
 
@@ -159,6 +167,8 @@ def _photo_reader(path: str, width: float, height: float):
     from reportlab.lib.utils import ImageReader
 
     try:
+        import io
+
         from PIL import Image
 
         with Image.open(path) as im:
@@ -173,7 +183,20 @@ def _photo_reader(path: str, width: float, height: float):
                 new_h = int(src_w / target)
                 top = (src_h - new_h) // 3         # keep the upper third: faces sit high
                 im = im.crop((0, top, src_w, top + new_h))
-            return ImageReader(im)
+
+            # Resample to the resolution it will actually be printed at, and hand
+            # reportlab JPEG BYTES. A PIL image object is embedded losslessly, which
+            # is how one five-inch photograph came to weigh 1.5 MB and the edition 22.
+            want_px = max(1, int(round(width / 72.0 * TARGET_DPI)))
+            if im.width > want_px:
+                im = im.resize((want_px, max(1, int(round(want_px * im.height / im.width)))),
+                               Image.LANCZOS)
+
+            buffer = io.BytesIO()
+            im.save(buffer, "JPEG", quality=JPEG_QUALITY, optimize=True,
+                    progressive=True)
+            buffer.seek(0)
+            return ImageReader(buffer)
     except Exception:
         return ImageReader(path)
 
