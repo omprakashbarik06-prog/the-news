@@ -33,7 +33,15 @@ permissions:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 90, not 30. The job ran 30m 17s and was killed by its own timeout in the middle
+    # of the body fetches - "Error: The operation was canceled" - which reads like a
+    # network failure and is not one. A full run is 144 feeds plus a body fetch for
+    # every new article, paced at two seconds per host, and the big publishers are
+    # fetched one after another by design: thehinduhindu, indianexpress and livemint
+    # alone are 49 sources. Thirty minutes was enough for 68 feeds; it is not enough
+    # for 144. GitHub allows six hours, so 90 leaves room for a slow morning without
+    # ever being the thing that kills the paper.
+    timeout-minutes: 90
     env:
       # The window the edition covers. Cluster and export MUST use the same value:
       # measured on a real run, clustering over 6h while exporting over 48h left
