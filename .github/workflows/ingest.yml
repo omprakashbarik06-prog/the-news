@@ -20,7 +20,7 @@ on:
       limit:
         description: "Max items per source (blank = all)"
         required: false
-        default: "60"
+        default: "100"
 
 concurrency:
   group: ingest
@@ -79,7 +79,7 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit }}
         run: |
           paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
-                        --limit "${LIMIT:-60}" --json
+                        --limit "${LIMIT:-100}" --json
 
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 2000
