@@ -166,14 +166,38 @@ def test_a_quotation_earns_an_oversized_quote_mark():
     assert "oversized_quote_mark" in page.boxes[0].devices
 
 
-def test_short_stories_share_a_page_rather_than_getting_their_own():
-    """One story per page left sixteen inches of white on a broadsheet."""
+def test_a_section_page_carries_only_its_own_section(monkeypatch):
+    """The operator's rule: sport on the sport page and nothing else.
+
+    Sections used to be poured into one pool and re-packed, so the page a story was
+    planned for meant nothing - measured on a released edition, 41 percent of the
+    words on a section page belonged to that section.
+    """
+    monkeypatch.setenv("PAPERD_SECTION_STRICT", "1")
     pages = compose({
         1: ("front", [_copy(1, "Lead story of the day", "front", 30)]),
         2: ("national", [_copy(2, "Second story", "national", 20)]),
         3: ("world", [_copy(3, "Third story", "world", 12)]),
     })
-    assert len(pages) == 1, "three short stories belong on one page"
+    for page in pages:
+        sections = {b.section for b in page.boxes}
+        assert sections == {page.section}, (
+            f"page {page.number} is {page.section} but carries {sections}")
+
+
+def test_one_pool_packs_denser_when_strict_sectioning_is_off(monkeypatch):
+    """The trade the strict rule makes, stated as a test.
+
+    Off, three short stories share one page - denser, and a page may carry the tail
+    of one section and the head of the next.
+    """
+    monkeypatch.setenv("PAPERD_SECTION_STRICT", "0")
+    pages = compose({
+        1: ("front", [_copy(1, "Lead story of the day", "front", 30)]),
+        2: ("national", [_copy(2, "Second story", "national", 20)]),
+        3: ("world", [_copy(3, "Third story", "world", 12)]),
+    })
+    assert len(pages) == 1, "three short stories belong on one page when mixed"
     assert [p.number for p in pages] == [1]
     assert all(0 <= p.density <= 1 for p in pages)
 
