@@ -408,3 +408,49 @@ def test_a_held_picture_does_not_reserve_a_photographs_space(tmp_path):
     assert held_pic <= 20, f"held picture reserved {held_pic:.0f} pt"
     assert held_h - plain_h <= 20, (
         f"held picture added {held_h - plain_h:.0f} pt of white space to the box")
+
+
+def test_no_field_can_be_drawn_without_a_glyph(tmp_path):
+    """Every string that reaches the page goes through the sanitiser.
+
+    One released edition printed 81 characters as nothing: the body was sanitised but
+    the dateline, the byline, the picture credit, the pull quote and the folio were
+    drawn raw. A character the font cannot map is drawn as a blank, so the reader sees
+    a hole and nothing in the pipeline notices - except this check, which found it.
+    """
+    import pymupdf
+
+    exotic = "Z\u0307\u0323\u0489\u20dd\u0f00\u1c3b\ufffd"   # stacking marks, odd blocks
+    body = "\n\n".join(" ".join(["word"] * 40) for _ in range(8)) + exotic
+    model = {"pages": [{"page": 1, "section": "front",
+                        "folio": f"New Delhi \u00b7 FRONT \u00b7 1{exotic}",
+                        "colour": "#111",
+                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 3, "ci": 30.0,
+                                   "kind": "standard", "headline": f"A story{exotic}",
+                                   "size": 18, "lines": [f"A story{exotic}"],
+                                   "devices": [], "words": 320, "text": body,
+                                   "dateline": f"NEW DELHI{exotic}",
+                                   "byline": f"Staff Reporter{exotic}",
+                                   "image_credit": f"PTI{exotic}"}]}]}
+    out = tmp_path / "exotic.pdf"
+    render(model, out)
+    text = pymupdf.open(out)[0].get_text()
+    assert "\x00" not in text, "a character was drawn with no glyph"
+
+
+def test_a_short_edition_says_so_in_the_folio(tmp_path):
+    """A thin morning publishes, but it tells the reader."""
+    import pymupdf
+
+    label = {"fill": 78.3, "target": 90.0, "pages": 29}
+    model = {"pages": [{"page": 1, "section": "front", "folio": "New Delhi \u00b7 FRONT \u00b7 1",
+                        "colour": "#111", "short_edition": label,
+                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 2, "ci": 10.0,
+                                   "kind": "standard", "headline": "A story", "size": 18,
+                                   "lines": ["A story"], "devices": [], "words": 120,
+                                   "text": "Some copy here."}]}]}
+    out = tmp_path / "short.pdf"
+    render(model, out)
+    text = pymupdf.open(out)[0].get_text()
+    assert "SHORT EDITION" in text
+    assert "78%" in text and "90%" in text

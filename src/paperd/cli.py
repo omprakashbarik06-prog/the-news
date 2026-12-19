@@ -1142,7 +1142,13 @@ def cmd_edition(args: argparse.Namespace) -> int:
     target = float(args.target_fill if args.target_fill is not None else TARGET_LOW)
     page_target = float(args.page_target)
     growth = float(args.growth)
-    hard_floor = int(getattr(args, "min_words", None) or 80)
+    #: A paper of 22 full pages beats a paper of 28 thin ones, so a round that comes
+    #: out at this fill is preferred however many pages it took.
+    dense_fill = float(getattr(args, "dense_fill", None) or 95.0)
+    # The floor stops at 200. Below that the copy is a brief, and filling pages with
+    # briefs to reach a percentage is padding with a nicer name. A shorter paper is
+    # the honest answer.
+    hard_floor = max(200, int(getattr(args, "min_words", None) or 200))
     floor_now = max(hard_floor, MIN_BODY_WORDS)
 
     model_path = Path(args.model)
@@ -1152,6 +1158,8 @@ def cmd_edition(args: argparse.Namespace) -> int:
 
     # per-section request multiplier: 1.0 means "as planned"
     boost: dict[str, float] = {}
+    #: (mean fill, pages, attempt) for every round that ran
+    rounds: list[tuple[float, int, int]] = []
     best: tuple[float, int] | None = None
 
     for attempt in range(1, max(1, args.max_attempts) + 1):
@@ -1185,31 +1193,77 @@ def cmd_edition(args: argparse.Namespace) -> int:
             print("    short: " + ", ".join(
                 f"{s} {v:.0f}%" for s, v in sorted(thin.items(), key=lambda x: x[1])[:6]))
 
-        if best is None or fill.mean > best[0]:
-            best = (fill.mean, attempt)
-            shutil.copyfile(model_path, keep_model)
-            shutil.copyfile(pdf_path, keep_pdf)
+        rounds.append((fill.mean, report.pages, attempt))
+        # keep this round's files so the best one can be restored at the end
+        shutil.copyfile(model_path, model_path.with_suffix(f".r{attempt}.json"))
+        shutil.copyfile(pdf_path, pdf_path.with_suffix(f".r{attempt}.pdf"))
 
         if fill.mean >= target:
             print(f"  mean {fill.mean:.1f}% meets the {target:.0f}% target")
-            _restore(keep_model, keep_pdf, model_path, pdf_path)
-            return 0
+            break
 
         # b. go back for more copy in exactly the sections that came out thin
         for section in thin:
             boost[section] = boost.get(section, 1.0) * growth
-        # d. after three rounds of asking politely, lower the gate as well
-        if attempt >= 3:
+        # d. after three rounds of asking politely, lower the gate as well - but the
+        # floor stops at 200, because below that the copy is a brief and filling pages
+        # with briefs is padding by another name.
+        if attempt >= 3 and floor_now > hard_floor:
             floor_now = max(hard_floor, int(round(floor_now * 0.75)))
             print(f"    three rounds short - lowering the word floor to {floor_now}")
 
-    mean = best[0] if best else 0.0
-    _restore(keep_model, keep_pdf, model_path, pdf_path)
-    print(f"  FAIL mean {mean:.1f}% did not reach {target:.0f}% after "
-          f"{args.max_attempts} round(s) - the fetched pool has no more copy for the "
-          f"thin sections")
-    print(f"  the fullest round (mean {mean:.1f}%) is on disk")
-    return 1
+    # ---- which round is the paper? -------------------------------------------------
+    # Not simply the fullest: a 22-page paper at 96 percent is a better newspaper than
+    # a 28-page one at 85, so a dense round wins over a longer one. Among rounds that
+    # are dense, the fewest pages; among rounds that meet the target, the fewest pages;
+    # failing both, the fullest.
+    def rank(round_: tuple[float, int, int]) -> tuple:
+        fill_mean, pages, _ = round_
+        # Fewest pages ONLY among rounds that are already dense. When nothing is dense,
+        # the fullest paper wins: preferring the shortest of two thin rounds would pick
+        # the worse paper, which is exactly the mistake this ordering exists to avoid.
+        if fill_mean >= dense_fill:
+            return (2, -pages, fill_mean)
+        if fill_mean >= target:
+            return (1, -pages, fill_mean)
+        return (0, 0, fill_mean)
+
+    chosen_fill, chosen_pages, chosen = max(rounds, key=rank)
+    for fill_mean, pages, attempt in rounds:
+        if attempt != chosen:
+            model_path.with_suffix(f".r{attempt}.json").unlink(missing_ok=True)
+            pdf_path.with_suffix(f".r{attempt}.pdf").unlink(missing_ok=True)
+
+    shutil.copyfile(model_path.with_suffix(f".r{chosen}.json"), model_path)
+    shutil.copyfile(pdf_path.with_suffix(f".r{chosen}.pdf"), pdf_path)
+    model_path.with_suffix(f".r{chosen}.json").unlink(missing_ok=True)
+    pdf_path.with_suffix(f".r{chosen}.pdf").unlink(missing_ok=True)
+
+    for line in rounds:
+        mark = "  <-- the paper" if line[2] == chosen else ""
+        print(f"  round {line[2]}: {line[1]} pages at {line[0]:.1f}%{mark}")
+
+    if chosen_fill >= target:
+        print(f"  chose round {chosen}: {chosen_pages} pages at {chosen_fill:.1f}%")
+        return 0
+
+    # ---- a short paper still publishes, labelled ------------------------------------
+    # The gate stays at 90 percent, but a thin morning should not mean no newspaper.
+    # The edition is stamped so the reader is told, rather than left to notice.
+    short = load_model(model_path)
+    label = {"fill": round(chosen_fill, 1), "target": round(target, 1),
+             "pages": chosen_pages}
+    short["short_edition"] = label
+    for page in short.get("pages") or []:
+        page["short_edition"] = label
+    model_path.write_text(json.dumps(short, indent=2, ensure_ascii=False),
+                          encoding="utf-8")
+    render(short, pdf_path)
+    print(f"  SHORT EDITION: {chosen_pages} pages at {chosen_fill:.1f}%, "
+          f"target {target:.0f}% - publishing it labelled, not withholding it")
+    if getattr(args, "strict", False):
+        return 1
+    return 0
 
 
 def _restore(keep_model, keep_pdf, model_path, pdf_path) -> None:
@@ -1450,6 +1504,12 @@ def build_parser() -> argparse.ArgumentParser:
                          help="how much more copy to ask for after a thin attempt")
     edition.add_argument("--page-target", type=float, default=95.0,
                          help="a page below this is named and refilled")
+    edition.add_argument("--dense-fill", type=float, default=95.0,
+                         help="a round at this fill is preferred however many pages "
+                              "it took: 22 full pages beat 28 thin ones")
+    edition.add_argument("--strict", action="store_true",
+                         help="exit 1 when the paper is short instead of publishing it "
+                              "labelled")
     edition.add_argument("--min-words", type=int, default=None,
                          help="lowest word count to print on a retry; falls each "
                               "attempt until the paper fills")

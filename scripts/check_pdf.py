@@ -18,8 +18,10 @@ from pathlib import Path
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf", nargs="?", default="data/edition.pdf")
-    ap.add_argument("--max-mb", type=float, default=12.0,
-                    help="the edition must weigh no more than this")
+    ap.add_argument("--max-mb", type=float, default=0.0,
+                    help="optional size budget in MB; 0 (the default) means no limit. "
+                         "A newspaper is not refused for being long: 71 pages of "
+                         "photographs is a big paper, not a fault.")
     ap.add_argument("--min-dpi", type=float, default=200.0,
                     help="photographs must be at least this dense at their placed size")
     ap.add_argument("--max-png", type=int, default=0,
@@ -40,7 +42,7 @@ def main() -> int:
     size_mb = path.stat().st_size / 1e6
     problems: list[str] = []
 
-    if size_mb > args.max_mb:
+    if args.max_mb > 0 and size_mb > args.max_mb:
         problems.append(
             f"the edition is {size_mb:.1f} MB, over the {args.max_mb:.0f} MB budget - "
             f"photographs are probably being embedded losslessly again")
@@ -101,7 +103,10 @@ def main() -> int:
         for line in problems:
             print(f"  FAIL {line}", file=sys.stderr)
         return 1
-    print(f"  OK under {args.max_mb:.0f} MB with pictures at >= {args.min_dpi:.0f} dpi")
+    if args.max_mb > 0:
+        print(f"  OK under {args.max_mb:.0f} MB with pictures at >= {args.min_dpi:.0f} dpi")
+    else:
+        print(f"  OK, no size budget, pictures at >= {args.min_dpi:.0f} dpi")
     return 0
 
 

@@ -77,6 +77,19 @@ def _copy_height(paras: list[str], width: float, style: ParagraphStyle) -> float
     return total
 
 
+def _folio_text(page: dict) -> str:
+    """The folio, plus a label when the paper is short.
+
+    A thin morning publishes, but it says so. The reader is told the pages carry less
+    than the target rather than being left to notice the white space.
+    """
+    folio = page.get("folio", "") or ""
+    short = page.get("short_edition")
+    if short:
+        return f"{folio}  ·  SHORT EDITION {short.get('fill', 0):.0f}% of {short.get('target', 0):.0f}%"
+    return folio
+
+
 def _printable(text: str, face) -> str:
     """Make text drawable in `face`: unsupported characters become what a paper prints.
 
@@ -323,11 +336,11 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     # dateline, then byline - and never a byline on an unsigned editorial
     if box.get("dateline"):
         c.setFont(fonts["sans_bold"].name, 7)
-        c.drawString(x, y - 2, box["dateline"])
+        c.drawString(x, y - 2, _printable(box["dateline"], fonts["sans_bold"]))
         y -= 10
     if box.get("byline") and not box.get("signed") is False:
         c.setFont(fonts["serif_italic"].name, 8.5)
-        c.drawString(x, y - 2, box["byline"])
+        c.drawString(x, y - 2, _printable(box["byline"], fonts["serif_italic"]))
         y -= 12
 
     # a picture sits under the headline and above the copy, at the top of the block
@@ -400,7 +413,8 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         if credit:
             c.setFont(fonts["sans_label"].name, 6.5)
             c.setFillColor(HexColor("#666666"))
-            c.drawString(x, y - photo_h - 7, credit[:90])
+            c.drawString(x, y - photo_h - 7,
+                         _printable(credit[:90], fonts["sans_label"]))
         c.setFillColor(black)
         y -= photo_h + (10 if credit else 4)
 
@@ -487,7 +501,7 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         c.setFont(fonts["serif_italic"].name, 15)
         c.setFillColor(black)
         snippet = (box.get("text") or "").strip().split(". ")[0][:90]
-        c.drawString(x + 34, y - 40, snippet)
+        c.drawString(x + 34, y - 40, _printable(snippet, fonts["serif_italic"]))
         c.setFillColor(black)
     # The forward pointer goes AFTER the copy, in the line reserved for it. Drawn
     # before the body it was printed on by the first line of the story.
@@ -550,15 +564,18 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
 
             c.setFont(fonts["sans_label"].name, 7.5)
             c.setFillColor(colour)
-            c.drawString(MARGIN_SIDE, rule_y - 11, page.get("folio", ""))
+            c.drawString(MARGIN_SIDE, rule_y - 11,
+                         _printable(_folio_text(page), fonts["sans_label"]))
             c.drawRightString(PAGE_W - MARGIN_SIDE, rule_y - 11,
-                              f"{design.edition_city}, 18 December 2026")
+                              _printable(f"{design.edition_city}, 18 December 2026",
+                                         fonts["sans_label"]))
             c.setFillColor(black)
             frame_top = rule_y - FOLIO_BAND
         else:
             c.setFont(fonts["sans_bold"].name, 8)
             c.setFillColor(colour)
-            c.drawString(MARGIN_SIDE, PAGE_H - MARGIN_TOP, page.get("folio", ""))
+            c.drawString(MARGIN_SIDE, PAGE_H - MARGIN_TOP,
+                         _printable(_folio_text(page), fonts["sans_bold"]))
             c.drawRightString(PAGE_W - MARGIN_SIDE, PAGE_H - MARGIN_TOP, "THE NEWS")
             c.setStrokeColor(colour)
             c.setLineWidth(design.folio_rule_pt)
