@@ -97,3 +97,62 @@ def register_all() -> dict[str, Resolved]:
 def fallback_report(resolved: dict[str, Resolved]) -> list[str]:
     """Which roles are not running the face the design asked for."""
     return [f"{role} -> {r.name}" for role, r in resolved.items() if r.fallback]
+
+
+#: What to print when the font in use has no glyph for a character. A newspaper sets
+#: "Rs 5 crore", not a blank. Anything not listed here and not in the font is dropped.
+REPLACEMENTS = {
+    "\u20b9": "Rs ",      # rupee sign - absent from Liberation, present in Noto
+    "\u2014": " - ",      # em dash
+    "\u2013": "-",        # en dash
+    "\u2018": "'", "\u2019": "'",
+    "\u201c": '"', "\u201d": '"',
+    "\u2026": "...",
+    "\u00a0": " ",
+    "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "",
+    "\u2022": "-",
+}
+
+_COVERAGE: dict[str, set[int]] = {}
+
+
+def covered(name: str, path: str | None) -> set[int]:
+    """The codepoints this font can actually draw. Empty means 'assume everything'."""
+    if name in _COVERAGE:
+        return _COVERAGE[name]
+    points: set[int] = set()
+    if path:
+        try:
+            from fontTools.ttLib import TTFont as _TTFont
+
+            with _TTFont(path, fontNumber=0) as face:
+                for table in face["cmap"].tables:
+                    points.update(table.cmap.keys())
+        except Exception:
+            points = set()
+    _COVERAGE[name] = points
+    return points
+
+
+def sanitise(text: str, name: str, path: str | None) -> str:
+    """Make `text` printable in this font.
+
+    A character the font cannot draw is drawn as nothing: the reader gets a blank
+    where a word should be, and the pipeline reports success. One released edition
+    carried 4,138 such characters - a whole story printed as white space, with a
+    headline, a photograph and stray digits where the copy should have been.
+    """
+    if not text:
+        return text
+    points = covered(name, path)
+    if not points:                      # unknown coverage: replace the usual offenders
+        for bad, good in REPLACEMENTS.items():
+            text = text.replace(bad, good)
+        return text
+    out: list[str] = []
+    for ch in text:
+        if ord(ch) in points:
+            out.append(ch)
+        else:
+            out.append(REPLACEMENTS.get(ch, ""))
+    return "".join(out)

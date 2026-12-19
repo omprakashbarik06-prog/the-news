@@ -48,6 +48,9 @@ def main() -> int:
     lossless = 0
     sparse: list[str] = []
     images = 0
+    #: characters drawn with no glyph - on the page as nothing
+    unrenderable = 0
+    worst_page = 0
     with pymupdf.open(path) as doc:
         pages = len(doc)
         for pno, page in enumerate(doc, 1):
@@ -63,6 +66,22 @@ def main() -> int:
                     if dpi < args.min_dpi:
                         sparse.append(f"p{pno} at {dpi:.0f} dpi")
                         break
+            # A NUL in the text layer means a glyph was drawn that the font cannot
+            # map: the character is on the page as nothing. One released edition had a
+            # whole story printed this way - a headline, a photograph and 800
+            # characters of invisible copy - because the font in use had no glyph for
+            # what the text contained. The reader sees a blank box and nothing else in
+            # the pipeline notices.
+            nulls = page.get_text().count("\x00")
+            if nulls:
+                unrenderable += nulls
+                worst_page = max(worst_page, nulls)
+
+    if unrenderable:
+        problems.append(
+            f"{unrenderable} character(s) drawn with no glyph (worst page "
+            f"{worst_page}) - the text is on the page as nothing. Check the font "
+            f"for the symbols in the copy")
 
     if lossless > args.max_png:
         problems.append(

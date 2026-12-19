@@ -366,6 +366,9 @@ FILL_TARGET_LOW = 0.95
 
 #: The narrowest a story may be set. A one-column lead reads as a wire brief.
 MIN_SPAN = 2
+#: The least depth, in inches, that a column must receive from a box. Below this the
+#: story is spread too thin to read as a story.
+MIN_SPAN_DEPTH = 1.2
 
 
 def _chunk_paragraphs(paras: list[str], budget_words: int,
@@ -565,9 +568,18 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
 
     def spans_to_try(box: Box):
         wanted = min(columns, max(MIN_SPAN, math.ceil(box.ci / capacity)))
+        # A box may not span more columns than its copy can fill. A continuation tail
+        # of twenty words given eight columns prints two words in each - the thin
+        # ruled rows the operator saw across the foot of a page, which read as a
+        # mistake rather than as a story. The span is capped so every column it takes
+        # gets at least MIN_SPAN_DEPTH inches of type.
+        widest = columns
+        if box.ci > 0:
+            widest = max(MIN_SPAN, min(columns, int(box.ci // MIN_SPAN_DEPTH) or MIN_SPAN))
+        wanted = min(wanted, widest)
         # widen first: a tall story fits a WIDER span because the depth is shared,
         # and narrowing only makes it deeper
-        return list(range(wanted, columns + 1)) + list(range(wanted - 1, MIN_SPAN - 1, -1))
+        return list(range(wanted, widest + 1)) + list(range(wanted - 1, MIN_SPAN - 1, -1))
 
     # Set the biggest stories first. Bin-packing a page by size is what leaves the
     # small items free to plug the inches left at the foot of a page; setting them in

@@ -65,6 +65,19 @@ def _body_style(fonts: dict, design: Design) -> ParagraphStyle:
     )
 
 
+def _printable(text: str, face) -> str:
+    """Make text drawable in `face`: unsupported characters become what a paper prints.
+
+    "Rs 5 crore" rather than a blank, and a dropped emoji rather than a hole. The
+    replacement table lives with the font registry so every stage agrees.
+    """
+    if not text:
+        return text
+    from paperd.render.fonts import sanitise
+
+    return sanitise(text, getattr(face, "name", ""), getattr(face, "file", None))
+
+
 def _flow_column(c, paras: list[str], x: float, y_top: float, width: float,
                  height: float, style: ParagraphStyle) -> tuple[list[str], bool]:
     """Fill one sub-column. Returns (paragraphs that did not fit, whether it filled)."""
@@ -289,10 +302,10 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     # an inner lead was measured in one font and printed in another, and the width it
     # was fitted to was not the width it took.
     _kind = box.get("kind")
-    c.setFont(fonts["display"].name if _kind in ("lead", "inner_lead")
-              else fonts["serif_bold"].name, size)
+    _face = fonts["display"] if _kind in ("lead", "inner_lead") else fonts["serif_bold"]
+    c.setFont(_face.name, size)
     for line in lines:
-        c.drawString(x, y, line)
+        c.drawString(x, y, _printable(line, _face))
         y -= lead
 
     # dateline, then byline - and never a byline on an unsigned editorial
@@ -398,8 +411,11 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         y -= POINTER_PT
         c.setFillColor(black)
 
-    # body: flow the copy across the span's sub-columns
-    text = (box.get("text") or "").strip()
+    # body: flow the copy across the span's sub-columns. The text is made printable
+    # in the font that will draw it first: a character the font has no glyph for is
+    # drawn as nothing, and a story printed as white space reads as a design fault
+    # rather than as missing type.
+    text = _printable((box.get("text") or "").strip(), fonts["serif_body"])
     paras = [p.strip() for p in text.split("\n\n") if p.strip()] or (
         [text] if text else [])
     if not paras:

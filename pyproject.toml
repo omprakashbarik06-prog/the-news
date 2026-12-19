@@ -16,6 +16,9 @@ dependencies = [
   "beautifulsoup4>=4.15",
   "lxml>=5.0",
   "SQLAlchemy>=2.0",
+  # read a font's own character map, so the renderer knows which characters it can
+  # draw before it draws them
+  "fonttools>=4.50",
   "PyYAML>=6.0",
   "trafilatura>=2.0",
   "readability-lxml>=0.8",
