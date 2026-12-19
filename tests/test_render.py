@@ -148,20 +148,21 @@ def test_a_licensed_masthead_drops_in_without_a_code_change():
 def test_the_copy_runs_to_the_bottom_margin(tmp_path):
     """A newspaper sets the last line on the bottom margin, not in white space.
 
-    Vertical justification loosens the leading so the column lands there. Before it,
-    every page ended in a gap of several inches.
+    Vertical justification loosens the leading so the column lands there. The box here
+    is sized for the copy it holds - a five-column span whose text nearly fills it - so
+    the leading is what closes the last inch. A box reserving far more than it holds is
+    a different case and is balanced instead; that is tested separately.
     """
     import pymupdf
 
-    # enough copy to reach the margin: a box far shorter than its frame cannot be
-    # justified without absurd leading, and that limit is deliberate
-    body = "\n\n".join(" ".join(["word"] * 60) for _ in range(24))
+    # about 3,800 words: enough to fill five columns of the frame at this measure
+    body = "\n\n".join(" ".join(["word"] * 60) for _ in range(63))
     model = {"pages": [{"page": 1, "section": "front", "folio": "FRONT \u00b7 1",
                         "colour": "#111",
-                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 5, "ci": 70.0,
+                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 5, "ci": 96.0,
                                    "kind": "standard", "headline": "A full page of copy",
                                    "size": 18, "lines": ["A full page of copy"],
-                                   "devices": [], "words": 1440, "text": body}]}]}
+                                   "devices": [], "words": 3780, "text": body}]}]}
     out = tmp_path / "just.pdf"
     render(model, out)
     doc = pymupdf.open(out)
@@ -170,9 +171,9 @@ def test_the_copy_runs_to_the_bottom_margin(tmp_path):
     blocks = [b for b in page.get_text("blocks")
               if b[4].strip() and not b[4].strip().isdigit()]
     lowest = max(b[3] for b in blocks)
-    # The page now spends spare depth on the gaps between stories rather than
-    # stretching the last row to the margin, which pushed copy past it. What must
-    # hold is that no story crosses the margin, and that the page still comes close.
+    # The page spends spare depth on the gaps between stories rather than stretching
+    # the last row past the margin. What must hold is that no story crosses it, and
+    # that the page still comes close.
     assert lowest <= margin + 2, f"body runs {lowest - margin:.0f}pt past the margin"
     assert margin - lowest < 150, f"body stops {margin - lowest:.0f}pt short"
 

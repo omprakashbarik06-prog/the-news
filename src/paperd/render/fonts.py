@@ -22,25 +22,35 @@ VENDORED = str(Path(__file__).with_name("fonts"))
 
 #: role -> candidate (font name, file) in preference order. The last entry of each
 #: chain is a built-in base-14 face, so registration can never fail outright.
+# The vendored copy always wins. A system face is the fallback, never the first
+# choice: the body used to be read from /usr/share/fonts, so a CI runner without that
+# exact font set the same copy in different type and laid the page out differently -
+# the whole edition, not just a test, depended on which machine built it.
 CHAINS: dict[str, list[tuple[str, str | None]]] = {
-    "serif_body": [("NotoSerif", f"{NOTO}/NotoSerif-Regular.ttf"),
+    "serif_body": [("NotoSerif", f"{VENDORED}/NotoSerif-Regular.ttf"),
+                   ("NotoSerif", f"{NOTO}/NotoSerif-Regular.ttf"),
                    ("LiberationSerif", f"{LIBERATION}/LiberationSerif-Regular.ttf"),
                    ("Times-Roman", None)],
-    "serif_bold": [("NotoSerif-Bold", f"{NOTO}/NotoSerif-Bold.ttf"),
+    "serif_bold": [("NotoSerif-Bold", f"{VENDORED}/NotoSerif-Bold.ttf"),
+                   ("NotoSerif-Bold", f"{NOTO}/NotoSerif-Bold.ttf"),
                    ("LiberationSerif-Bold", f"{LIBERATION}/LiberationSerif-Bold.ttf"),
                    ("Times-Bold", None)],
-    "serif_italic": [("NotoSerif-Italic", f"{NOTO}/NotoSerif-Italic.ttf"),
+    "serif_italic": [("NotoSerif-Italic", f"{VENDORED}/NotoSerif-Italic.ttf"),
+                     ("NotoSerif-Italic", f"{NOTO}/NotoSerif-Italic.ttf"),
                      ("LiberationSerif-Italic", f"{LIBERATION}/LiberationSerif-Italic.ttf"),
                      ("Times-Italic", None)],
     # Publico Headline / WEA New Display. Playfair is the intended stand-in but is
     # not installed here, so the chain falls through to a bold text serif.
     "display": [("Playfair", "/usr/share/fonts/truetype/playfair/PlayfairDisplay-Bold.ttf"),
+                ("NotoSerif-Bold", f"{VENDORED}/NotoSerif-Bold.ttf"),
                 ("NotoSerif-Bold", f"{NOTO}/NotoSerif-Bold.ttf"),
                 ("Times-Bold", None)],
-    "sans_label": [("NotoSans", f"{NOTO}/NotoSans-Regular.ttf"),
+    "sans_label": [("NotoSans", f"{VENDORED}/NotoSans-Regular.ttf"),
+                   ("NotoSans", f"{NOTO}/NotoSans-Regular.ttf"),
                    ("LiberationSans", f"{LIBERATION}/LiberationSans-Regular.ttf"),
                    ("Helvetica", None)],
-    "sans_bold": [("NotoSans-Bold", f"{NOTO}/NotoSans-Bold.ttf"),
+    "sans_bold": [("NotoSans-Bold", f"{VENDORED}/NotoSans-Bold.ttf"),
+                  ("NotoSans-Bold", f"{NOTO}/NotoSans-Bold.ttf"),
                   ("LiberationSans-Bold", f"{LIBERATION}/LiberationSans-Bold.ttf"),
                   ("Helvetica-Bold", None)],
     # The masthead: a custom blackletter, as The New York Times has set its nameplate
