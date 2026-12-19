@@ -84,3 +84,81 @@ def test_a_slot_with_no_body_is_dropped_not_left_empty():
         assert report.empty_slots, "the unsettable slot must be reported"
         remaining = session.execute(select(PlanSlot)).scalars().all()
         assert not remaining, "the slot must be dropped, not left with no copy"
+
+
+def test_a_body_of_pure_furniture_is_dropped_too():
+    """The second path to an empty box, and the one my first fix missed.
+
+    "Subscribe to our newsletter" is body text, so it passes a has_body check. The
+    cleaning rules then remove it, leaving nothing to set - and the box printed with a
+    headline and no copy.
+    """
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from paperd.copydesk.build import build
+    from paperd.store.models import Article, Base, PlanSlot, Source, Story
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        source = Source(key="hindu", name="The Hindu", kind="rss",
+                        url="https://example.com/feed", section="national")
+        session.add(source)
+        session.flush()
+        article = Article(
+            source_id=source.id, url="https://example.com/y",
+            canonical_url="https://example.com/y", title="Farm to fork",
+            word_count=8, body_text="Subscribe to our newsletter for more updates.",
+            section="national", rights="excerpt")
+        session.add(article)
+        session.flush()
+        story = Story(headline="Farm to fork", representative_id=article.id,
+                      novelty="new", corroboration=1, entities=[])
+        session.add(story)
+        session.flush()
+        session.add(PlanSlot(edition_date=dt.date(2026, 12, 19), page=5, slot=1,
+                             story_id=story.id, section="national", target_ci=20.0,
+                             score=1.0))
+        session.commit()
+
+        report = build(session, edition_date=dt.date(2026, 12, 19))
+        assert report.empty_slots, "a body of pure furniture must be reported"
+        assert not session.execute(select(PlanSlot)).scalars().all(), (
+            "the slot must be dropped, not left with no copy")
+
+
+def test_layout_refuses_to_make_a_box_with_no_copy():
+    """The last line of defence: whatever happened upstream, no empty box on a page."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from paperd.layout.build import build as build_layout
+    from paperd.store.models import Article, Base, PlanSlot, Source, Story
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        source = Source(key="hindu", name="The Hindu", kind="rss",
+                        url="https://example.com/feed", section="national")
+        session.add(source)
+        session.flush()
+        article = Article(source_id=source.id, url="https://example.com/z",
+                          canonical_url="https://example.com/z", title="A story",
+                          word_count=300, body_text="Real copy here.",
+                          section="national", rights="excerpt")
+        session.add(article)
+        session.flush()
+        story = Story(headline="A story", representative_id=article.id,
+                      novelty="new", corroboration=1, entities=[])
+        session.add(story)
+        session.flush()
+        # a slot that reached the composer with no copy at all
+        session.add(PlanSlot(edition_date=dt.date(2026, 12, 19), page=3, slot=0,
+                             story_id=story.id, section="national", target_ci=20.0,
+                             score=1.0, copy_text=None))
+        session.commit()
+
+        report = build_layout(session, edition_date=dt.date(2026, 12, 19))
+        assert report.empty_slots, "the slot must be reported as dropped"
+        assert report.boxes == 0, f"{report.boxes} boxes made from a slot with no copy"

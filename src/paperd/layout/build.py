@@ -33,6 +33,8 @@ class LayoutReport:
     templates: dict[str, int] = field(default_factory=dict)
     low_density: list[str] = field(default_factory=list)
     unsigned_editorials: int = 0
+    #: slots dropped because they arrived with no copy. Never a box on a page.
+    empty_slots: list[str] = field(default_factory=list)
     model: list[dict] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -63,8 +65,16 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
         return report
 
     # group by page, then by the section each page mostly carries
+    # A slot with no copy becomes a box with a headline and nothing under it - the
+    # reader sees a hole and the gate refuses the edition. Drop it here, at the point
+    # where a box is made, so no upstream mistake can put one on a page.
     by_page: dict[int, list[tuple[PlanSlot, Story]]] = {}
     for slot, story in rows:
+        if not (slot.copy_text or "").strip():
+            report.empty_slots.append(
+                f"p{slot.page} s{slot.slot}: story {slot.story_id} reached layout with "
+                f"no copy")
+            continue
         by_page.setdefault(int(slot.page or 1), []).append((slot, story))
 
     pages: dict[int, tuple[str, list[StoryCopy]]] = {}

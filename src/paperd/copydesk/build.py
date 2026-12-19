@@ -132,6 +132,20 @@ def build(session: Session, *, edition_date: dt.date | None = None,
             report.changes[change] = report.changes.get(change, 0) + count
         report.warnings.extend(styled.warnings[:2])
 
+        # A body made entirely of furniture - "Subscribe to our newsletter", "Follow us
+        # on X", "READ MORE:" - survives the paragraph split and is then emptied by the
+        # cleaning rules. The article has body text, so it passed the editorial's check,
+        # and it still leaves a box with a headline and nothing under it. There is no
+        # copy to set: drop the slot so the page re-packs, rather than printing a hole.
+        if not styled.paragraphs:
+            report.empty_slots.append(
+                f"p{slot.page} s{slot.slot}: story {slot.story_id} had nothing settable "
+                f"after cleaning")
+            if not dry_run:
+                session.delete(slot)
+                report.slots -= 1
+            continue
+
         reserve = _reserve_paragraphs(session, story.id if story else 0,
                                       article.id if article else None)
 

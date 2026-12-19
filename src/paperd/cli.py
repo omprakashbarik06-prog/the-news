@@ -914,6 +914,10 @@ def cmd_layout(args: argparse.Namespace) -> int:
           f"{report.words} words")
     print(f"  sections  : {', '.join(report.sections)}")
     print(f"  templates : {', '.join(f'{k} x{v}' for k, v in report.templates.items())}")
+    if report.empty_slots:
+        print(f"  dropped   : {len(report.empty_slots)} slot(s) arrived with no copy")
+        for line in report.empty_slots[:5]:
+            print(f"    {line}")
     print(f"  editorials unsigned: {report.unsigned_editorials}")
     if report.low_density:
         print("  thin pages (below 85 percent, a quality-gate defect):")
