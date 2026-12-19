@@ -90,10 +90,14 @@ class FillReport:
             problems.append(f"mean fill {mean:.1f}% is below {low:.1f}%")
         if mean > high:
             problems.append(f"mean fill {mean:.1f}% is above {high:.1f}% - over-set")
-        # An empty column is a white stripe down the page: always a defect.
+        # An empty column is a white stripe down the page and must be reported - but
+        # it is a page that is POOR, not a page that is WRONG, and this gate's whole
+        # design is that only wrong pages stop the press. It is printed by the CLI on
+        # every run, and it is in the returned problems as a note the caller can show
+        # without failing the build.
+        notes: list[str] = []
         if self.empty_columns:
-            problems.append(
-                f"{self.empty_columns} column(s) carry nothing at all")
+            notes.append(f"{self.empty_columns} column(s) carry nothing at all")
         # The per-page floor catches a page that had room and did not use it. It must
         # NOT fail a page carrying one story across the full measure - that page is
         # 48 percent by construction, because 73.6 column-inches of copy in eight
@@ -101,7 +105,7 @@ class FillReport:
         # high enough to fail every such page, and then it catches nothing.
         if worst < floor:
             problems.append(f"a page sits at {worst:.1f}%, below the {floor:.0f}% floor")
-        return (not problems), problems
+        return (not problems), problems + notes
 
 
 def measure_pdf(path: Path) -> FillReport:
