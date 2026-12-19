@@ -104,12 +104,19 @@ def _flow_column(c, paras: list[str], x: float, y_top: float, width: float,
 
 #: A column may be set up to this much looser to reach the bottom margin, and no
 #: further - past it the page looks padded rather than justified.
-MAX_JUSTIFY = 1.45
+#: How far the leading may be loosened to lead the last story in a column out to the
+#: foot. 1.75 rather than 1.45: at 1.45 a column whose last story is a short brief
+#: still ended two inches above the margin, and on a picture-heavy edition that cost
+#: 1.5 points of mean fill. Beyond about 1.8 the white between the lines starts to
+#: read as a gap rather than as setting, so 1.75 is the ceiling.
+MAX_JUSTIFY = 1.75
 
 #: The room a "Continued on/from page N" line needs. It is furniture, so the box
 #: reserves it and the body is set inside what is left - otherwise the label lands on
 #: the first or last line of the copy.
 POINTER_PT = 14.0
+#: A photograph never shrinks below this; below it, the copy takes the room instead.
+MIN_PICTURE_PT = 90.0
 
 
 def _photo_aspect(path: str) -> float:
@@ -324,6 +331,19 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         reserved_pt = float(box.get("image_height_in") or 0.0) * 72
         if reserved_pt > 0:
             photo_h = min(photo_h, reserved_pt)
+        # A box at the foot of its column must reach the margin, and the copy alone
+        # often cannot: justification stretches the leading to 1.45x and no further,
+        # so the column ends short. A photograph can take that slack by being cropped
+        # taller - it loses nothing a reader can name, where stretching the type
+        # further would look padded and clipping the copy would lose words.
+        if bottom is not None:
+            copy_pt = (float(box.get("ci") or 0.0) / max(1, cols)) * 72
+            room = y_top - bottom
+            if room > copy_pt + MIN_PICTURE_PT:
+                # 1.2 is the same floor the picture gate uses: a photograph may be cropped
+                # squarer to fill the column, but not into a portrait of a landscape.
+                photo_h = max(photo_h, min(room - copy_pt, available_w / 1.2))
+                height = copy_pt + photo_h
         if not image_path.startswith("held:") and _Path(image_path).exists():
             try:
                 # cropped to the slot, then drawn at exactly the slot's size

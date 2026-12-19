@@ -249,7 +249,10 @@ def test_a_picture_fills_its_column_slot(tmp_path):
             assert page.images, f"{cols}-column slot drew no picture"
             im = page.images[0]
             aspect = im["width"] / im["height"]
-            assert 1.6 < aspect < 1.95, f"{cols} cols: aspect {aspect:.2f}, not 1.78"
+            # 1.78 when the picture keeps its shape. At the foot of a column it may be
+            # cropped squarer to fill the space the copy does not use - but never past
+            # the 1.2 floor the picture gate uses, and never letterboxed into a band.
+            assert 1.15 < aspect < 1.95, f"{cols} cols: aspect {aspect:.2f}"
             # and it spans the slot rather than sitting inside it
             span = 1.60 * 72 * cols + 10 * (cols - 1)
             assert abs(im["width"] - span) < 12, (
