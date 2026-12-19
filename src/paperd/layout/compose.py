@@ -560,6 +560,29 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
 
     close_row()
 
+    # ---- point the reader to the page the story continues on --------------------
+    # These numbers were written during composition, before packing, so they named
+    # pages the boxes never reached - measured on a real edition, 62 of 70 references
+    # sent the reader to the wrong page, and one story claimed to continue from
+    # itself. Now that every box has a home, derive them from where the story is.
+    head_page: dict[int, int] = {}
+    tail_page: dict[int, int] = {}
+    for pg in pages:
+        for box in pg.boxes:
+            if not box.story_id:
+                continue
+            if box.continues_from is None:
+                head_page.setdefault(box.story_id, pg.number)
+            else:
+                tail_page[box.story_id] = pg.number
+    for pg in pages:
+        for box in pg.boxes:
+            if box.continues_from is not None:
+                box.continues_from = head_page.get(box.story_id, box.continues_from)
+                box.continues_to = None
+            elif box.story_id:
+                box.continues_to = tail_page.get(box.story_id)
+
     # a page is named for the section most of its boxes come from, so the folio does
     # not say FRONT over a page of business copy
     for page in pages:

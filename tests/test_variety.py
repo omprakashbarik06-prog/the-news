@@ -59,3 +59,47 @@ def test_the_reader_is_told_which_page_to_turn_to(tmp_path):
         second = doc[1].get_text()
     assert "Continued on page 2" in first, first[:200]
     assert "Continued from page 1" in second, second[:200]
+
+
+def test_continuation_pages_are_derived_from_where_the_story_landed():
+    """The signpost must name the page the other half is really on.
+
+    These numbers used to be written during composition, before packing. Measured on a
+    real edition, 62 of 70 references sent the reader to the wrong page and one story
+    claimed to continue from itself. They are derived after packing now.
+    """
+    from paperd.layout.compose import _pack
+    from paperd.layout.design import load_design
+    from paperd.layout.grid import DEFAULT_GRID
+
+    design = load_design()
+
+    def box(n: int, ci: float, *, from_page: int | None = None) -> Box:
+        return Box(story_id=1, slot=f"s{n}", shape="standard", cols=4, rows_in=0.0,
+                   ci=ci, kind="standard", headline=f"Part {n}", size=18,
+                   lines=[f"Part {n}"], words=200, text="Copy.",
+                   continues_from=from_page,
+                   continues_to=99 if from_page is None else None)
+
+    # a head, then enough other copy to push its continuation well past page one
+    boxes = [box(0, 30.0)] + [box(n, 26.0) for n in range(1, 4)]
+    boxes.append(box(9, 30.0, from_page=99))     # a deliberately wrong signpost
+    boxes += [box(n, 26.0) for n in range(10, 16)]
+
+    pages = _pack(boxes, "front", 1, DEFAULT_GRID, design)
+    where: dict[tuple[int, str], int] = {}
+    for page in pages:
+        for b in page.boxes:
+            kind = "head" if b.continues_from is None else "tail"
+            where.setdefault((b.story_id, kind), page.number)
+
+    for page in pages:
+        for b in page.boxes:
+            if b.continues_from is not None:
+                assert b.continues_from == where[(b.story_id, "head")], (
+                    f"page {page.number} says it came from page {b.continues_from}, "
+                    f"but the story started on page {where[(b.story_id, 'head')]}")
+            elif b.continues_to is not None:
+                assert b.continues_to == where[(b.story_id, "tail")], (
+                    f"page {page.number} says it runs to page {b.continues_to}, "
+                    f"but the rest is on page {where[(b.story_id, 'tail')]}")
