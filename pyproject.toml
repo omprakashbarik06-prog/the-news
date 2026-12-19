@@ -23,6 +23,10 @@ dependencies = [
   # stage 9 draws the page; without it the renderer cannot import, and CI proved it
   # by failing at collection rather than at render time
   "reportlab>=4.0",
+  # scripts/check_pdf.py reads the finished PDF back to verify it is optimised, and it
+  # runs in the workflow - which installs this list, not the dev extras. Leaving it
+  # there failed the build with "pymupdf is not installed" at 6am.
+  "pymupdf>=1.24",
 ]
 
 keywords = ["newspaper", "rss", "ingest", "news", "pipeline", "pdf"]
@@ -44,6 +48,12 @@ Issues = "https://github.com/omprakashbarik06-prog/the-news/issues"
 [project.optional-dependencies]
 # Faster HTML backend (Lexbor). Enable with PAPERD_HTML_BACKEND=selectolax.
 speed = ["selectolax>=1.0"]
+# publishing the finished edition to Drive, from the runner
+publish = [
+  "google-api-python-client>=2.100",
+  "google-auth>=2.28",
+  "google-auth-httplib2>=0.1",
+]
 postgres = ["psycopg[binary]>=3.1"]
 dev = [
   "pytest>=8.0",
@@ -52,7 +62,6 @@ dev = [
   "selectolax>=1.0",   # so CI exercises both HTML backends
   # the tests read the PDF back to check what was actually drawn
   "pdfplumber>=0.11",
-  "pymupdf>=1.24",
 ]
 
 [project.scripts]
