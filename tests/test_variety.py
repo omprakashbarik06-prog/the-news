@@ -147,3 +147,68 @@ def test_no_page_carries_a_story_twice():
     # and nothing was lost in the process
     placed = sum(len(p.boxes) for p in pages)
     assert placed == len(boxes), f"{placed} boxes placed out of {len(boxes)}"
+
+
+def test_autofit_cannot_reintroduce_a_duplicate_story():
+    """autofit runs AFTER compose, so it can undo what compose enforced.
+
+    It moved boxes between pages with no check at all, and put back the duplicate
+    compose had just removed - which the gate then refused at 6am.
+    """
+    from paperd.layout.autofit import finalise_pages
+    from paperd.layout.design import load_design
+
+    def box(story: int, tail: bool = False) -> dict:
+        return {"story_id": story, "slot": f"s{story}", "cols": 4, "ci": 10.0,
+                "headline": f"Story {story}" + (" (continued)" if tail else ""),
+                "continues_from": 1 if tail else None, "continues_to": None,
+                "x_in": 0.0, "y_in": 0.0, "words": 100}
+
+    pages = [
+        {"page": 1, "section": "front", "folio": "F 1", "colour": "#111",
+         "boxes": [box(1), box(1, tail=True), box(2)]},        # a duplicate on p1
+        {"page": 2, "section": "front", "folio": "F 2", "colour": "#111",
+         "boxes": [box(3)]},
+    ]
+    finalise_pages(pages, load_design())
+
+    for page in pages:
+        stories = [b["story_id"] for b in page["boxes"]]
+        assert len(stories) == len(set(stories)), f"page {page['page']} has {stories}"
+
+    # the head points at the page its continuation really landed on
+    head = next(b for p in pages for b in p["boxes"]
+                if b["story_id"] == 1 and b["continues_from"] is None)
+    tail_page = next(p["page"] for p in pages for b in p["boxes"]
+                     if b["story_id"] == 1 and b["continues_from"] is not None)
+    assert head["continues_to"] == tail_page
+
+
+def test_a_pointer_never_sends_the_reader_backwards():
+    from paperd.layout.autofit import finalise_pages
+    from paperd.layout.design import load_design
+
+    def box(story: int, tail: bool = False) -> dict:
+        return {"story_id": story, "slot": f"s{story}", "cols": 4, "ci": 10.0,
+                "headline": f"Story {story}" + (" (continued)" if tail else ""),
+                "continues_from": 1 if tail else None, "continues_to": None,
+                "x_in": 0.0, "y_in": 0.0, "words": 100}
+
+    # the tail sits on page 1 and its head on page 2: the reader would meet the end
+    # of the story before the beginning
+    pages = [
+        {"page": 1, "section": "front", "folio": "F 1", "colour": "#111",
+         "boxes": [box(9, tail=True), box(5)]},
+        {"page": 2, "section": "front", "folio": "F 2", "colour": "#111",
+         "boxes": [box(9)]},
+    ]
+    finalise_pages(pages, load_design())
+
+    for page in pages:
+        for b in page["boxes"]:
+            if b.get("continues_from") is not None:
+                assert b["continues_from"] < page["page"], (
+                    f"p{page['page']} says it came from p{b['continues_from']}")
+            if b.get("continues_to") is not None:
+                assert b["continues_to"] > page["page"], (
+                    f"p{page['page']} points forward to p{b['continues_to']} wrongly")

@@ -560,6 +560,24 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
     first = heads[0] if heads else (boxes[0] if boxes else None)
     rest = [b for b in heads if b is not first] + tails
     ordered = ([first] if first else []) + sorted(rest, key=depth_for_sort, reverse=True)
+
+    # A tail must never be queued before its own head: sorted by depth, a short tail
+    # easily outranks a long head, and the reader then meets "Continued from page 17"
+    # on page 3 - the end of the story before the beginning.
+    position = {id(b): i for i, b in enumerate(ordered)}
+    head_at: dict[int, int] = {}
+    for index, box in enumerate(ordered):
+        if box.story_id and box.continues_from is None:
+            head_at.setdefault(box.story_id, index)
+    moved_tails = [b for b in ordered
+                   if b.continues_from is not None and b.story_id in head_at
+                   and position[id(b)] < head_at[b.story_id]]
+    if moved_tails:
+        ordered = [b for b in ordered if b not in moved_tails]
+        for box in moved_tails:
+            index = next(i for i, b in enumerate(ordered)
+                         if b.story_id == box.story_id and b.continues_from is None)
+            ordered.insert(index + 1, box)
     new_page()
     queue: list[Box] = list(ordered)
     deferred: list[Box] = []

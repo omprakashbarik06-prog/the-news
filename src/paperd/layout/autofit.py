@@ -64,6 +64,114 @@ class AutofitReport:
                 f"shrunk={self.shrunk} pulled={self.pulled} passes={self.passes}")
 
 
+def _carries_story(page: dict, box: dict) -> bool:
+    """True if the page already has this story.
+
+    A story may not appear twice on a page - the reader gets the same headline twice
+    and the gate refuses the edition. Every pass that moves a box between pages has to
+    ask this, and autofit did not: it runs after compose, so it quietly put back the
+    duplicate compose had just removed.
+    """
+    story = box.get("story_id")
+    if not story:
+        return False
+    return any(other.get("story_id") == story for other in (page.get("boxes") or []))
+
+
+def finalise_pages(pages: list[dict], design) -> dict:
+    """The last thing done to the model, whatever moved boxes before it.
+
+    Two invariants belong here rather than in each pass, because autofit runs AFTER
+    compose and can undo what compose enforced:
+
+      one copy of a story per page - the gate refuses an edition otherwise, and the
+        reader gets the same headline twice;
+      the continuation signposts point at the right pages - compose derives them from
+        where the boxes landed, and any later move makes them stale.
+    """
+    stats = {"moved": 0, "renumbered": 0}
+
+    # 1. one copy of a story per page
+    spill: list[dict] = []
+    for page in pages:
+        seen: set[int] = set()
+        keep: list[dict] = []
+        for box in sorted(page.get("boxes") or [],
+                          key=lambda b: (float(b.get("y_in", 0)), float(b.get("x_in", 0)))):
+            story = box.get("story_id")
+            if story and story in seen:
+                spill.append(box)
+            else:
+                if story:
+                    seen.add(story)
+                keep.append(box)
+        page["boxes"] = keep
+
+    for box in spill:
+        for page in pages:
+            if not _carries_story(page, box):
+                page["boxes"].append(box)
+                stats["moved"] += 1
+                break
+        else:
+            # no page will have it: give it one of its own rather than drop the story
+            template = pages[-1] if pages else {}
+            pages.append({
+                "page": len(pages) + 1,
+                "section": box.get("section") or template.get("section") or "front",
+                "folio": "", "colour": template.get("colour") or "#111111",
+                "template": "packed", "boxes": [box],
+            })
+            stats["moved"] += 1
+
+    # 2. re-derive the signposts from where the boxes actually are.
+    #    A long read can split into more than one continuation, so the head points at
+    #    the FIRST piece and each later piece points at the one before it. Pointing the
+    #    head at the last piece sent the reader past the middle of their own story.
+    heads: dict[int, int] = {}
+    pieces: dict[int, list[tuple[int, dict]]] = {}
+    for page in pages:
+        number = int(page.get("page", 1))
+        for box in page.get("boxes") or []:
+            story = box.get("story_id")
+            if not story:
+                continue
+            if box.get("continues_from") is None:
+                heads.setdefault(int(story), number)
+            else:
+                pieces.setdefault(int(story), []).append((number, box))
+
+    for story, chunks in pieces.items():
+        chunks.sort(key=lambda pair: pair[0])
+        previous = heads.get(story)
+        for number, box in chunks:
+            # a pointer that sends the reader backwards is worse than none
+            box["continues_from"] = previous if previous is not None and previous < number else None
+            box["continues_to"] = None
+            previous = number
+
+    for page in pages:
+        number = int(page.get("page", 1))
+        for box in page.get("boxes") or []:
+            story = box.get("story_id")
+            if not story or box.get("continues_from") is not None:
+                continue
+            chunks = pieces.get(int(story)) or []
+            ahead = [n for n, _ in chunks if n > number]
+            box["continues_to"] = min(ahead) if ahead else None
+
+    # 3. a page with nothing on it is a blank sheet in the middle of the paper
+    kept = [pg for pg in pages if pg.get("boxes")]
+    if len(kept) != len(pages):
+        stats["renumbered"] = len(pages) - len(kept)
+        for number, page in enumerate(kept, 1):
+            page["page"] = number
+            page["folio"] = design.folio(page.get("section") or "front", number)
+        pages[:] = kept
+
+    return stats
+
+
 def _page_fill(page: dict, design) -> float:
     """Worst box fill on the page: a page is only as full as its emptiest column."""
     fills = [measure_box(b, design).fill for b in page.get("boxes") or []]
@@ -171,7 +279,15 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
     # 3. Fill the page from the one after it. A page two-thirds full is a page with a
     #    hole, and the hole is nearly always fillable with the next story, which is
     #    already written, already measured and already sitting on the next page.
-    for _ in range(passes):
+    # A column-placed page carries an explicit x and y for every box. Moving a box to
+    # another page would leave those coordinates pointing at where it used to be - it
+    # drew in the wrong place and punched holes in both pages, which is how a 95.8
+    # percent edition fell to 90.5 with nine empty columns. The column packer already
+    # fills and balances its own pages, so these two row-model passes stand down.
+    column_placed = any(float(b.get("x_in", -1)) >= 0
+                        for page in pages for b in (page.get("boxes") or []))
+
+    for _ in range(passes if not column_placed else 0):
         moved = 0
         for index in range(len(pages) - 1):
             page, nxt = pages[index], pages[index + 1]
@@ -185,6 +301,8 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
             if len(nxt["boxes"]) <= 1:
                 continue
             candidate = nxt["boxes"][0]
+            if _carries_story(page, candidate):
+                continue          # its head is already here
             page["boxes"].append(candidate)
             if _page_fill(page, design) > FILL_TARGET_HIGH:
                 page["boxes"].pop()          # it would overfill: leave it
@@ -198,7 +316,7 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
     # 4. A short final page cannot be filled from a page after it - there is none. Its
     #    stories go back into the pages before, which almost always have room, and the
     #    empty page is dropped rather than printed as a near-blank sheet.
-    while len(pages) > 1:
+    while len(pages) > 1 and not column_placed:
         last = pages[-1]
         if not last.get("boxes") or _page_fill(last, design) >= 0.60:
             break
@@ -206,6 +324,8 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
         placed = 0
         for box in homeless:
             for page in reversed(pages[:-1]):
+                if _carries_story(page, box):
+                    continue      # would print the same story twice
                 page["boxes"].append(box)
                 if _page_fill(page, design) <= FILL_TARGET_HIGH:
                     placed += 1
@@ -233,4 +353,11 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
             report.unactionable.append(
                 f"p{page.get('page')} at {fill:.0%}: no picture to grow and nothing to "
                 f"pull - the page needs more copy from the reservoir")
+
+    # the model is finished: nothing may touch it after this
+    stats = finalise_pages(pages, design)
+    if stats["moved"]:
+        report.pulled += stats["moved"]
+        report.unactionable.append(
+            f"{stats['moved']} duplicate story copy(ies) moved to another page")
     return report
