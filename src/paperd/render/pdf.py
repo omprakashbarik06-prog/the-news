@@ -544,10 +544,16 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
                 # height and pushed it into that story.
                 limit = MARGIN_BOTTOM
                 if below:
+                    # a story with another beneath it stops at the higher of that
+                    # story's top and its own allotment
                     limit = min(frame_top - float(o.get("y_in", 0)) * 72 for o in below)
-                allotted = float(box.get("depth_in") or 0.0) * 72
-                if allotted > 0:
-                    limit = max(limit, by - allotted)
+                    allotted = float(box.get("depth_in") or 0.0) * 72
+                    if allotted > 0:
+                        limit = max(limit, by - allotted)
+                # else: nothing below it, so it is the last story in these columns.
+                # Lead it out to the foot, as a compositor does, rather than letting
+                # the column end where its copy happened to stop. Justification is
+                # capped by MAX_JUSTIFY, so it reads as set, not as padded.
                 _draw_box(c, box, bx, by, design, fonts, style, report, bottom=limit)
                 report.drawn_boxes += 1
             c.showPage()
