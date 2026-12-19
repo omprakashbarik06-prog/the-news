@@ -131,7 +131,7 @@ jobs:
         # Ink depth lies - text can reach the bottom while half the page is white.
         # This measures every column and prints the number, so a page that is
         # two-thirds full shows up as a number rather than a surprise on a phone.
-        run: python scripts/measure_fill.py data/edition.pdf --min 92 --page-min 85
+        run: paperd fill --pdf data/edition.pdf --min 92 --page-min 85
 
       - name: Publish the edition as a release
         # The PDF is the deliverable, so it goes where GitHub keeps deliverables: a
