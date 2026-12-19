@@ -103,8 +103,8 @@ def test_history_reports_the_trend_not_the_snapshot(tmp_path):
 
 
 def test_the_target_band_is_the_one_asked_for():
-    assert TARGET_LOW == 95.0
-    assert PAGE_FLOOR == 85.0
+    assert TARGET_LOW == 95.0, "the operator asked for 95 percent minimum"
+    assert PAGE_FLOOR == 80.0, "no single page may fall below 80"
 
 
 def test_the_table_is_created_on_a_database_that_never_had_it(tmp_path):

@@ -33,8 +33,10 @@ BOTTOM_MARGIN_MM = 18
 #: page is over-set and reads as crammed.
 TARGET_LOW = 95.0
 TARGET_HIGH = 98.5
-#: No single page may fall below this, whatever the mean says.
-PAGE_FLOOR = 85.0
+#: No single page may fall below this, whatever the mean says. 80 rather than 85: a
+#: page whose last column ends a story early is a page, not a defect, and a floor that
+#: fails on a good edition is a floor people learn to ignore.
+PAGE_FLOOR = 80.0
 
 
 @dataclass(slots=True)

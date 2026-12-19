@@ -31,55 +31,55 @@ pages:
     name: Front
     desks: [any]
     net_ci: 90
-    items: 6
-    slots: [27, 14, 14, 12, 12, 12]
+    items: 9
+    slots: [27, 14, 14, 12, 12, 12, 6, 5, 5]
     visual: lead photo, index strip
   - page: 2
     name: National
     desks: [national, politics]
     net_ci: 142
-    items: 8
-    slots: [30, 16, 16, 16, 16, 16, 15, 15]
+    items: 11
+    slots: [30, 16, 16, 16, 16, 16, 15, 15, 6, 5, 5]
     visual: one photo
   - page: 3
     name: States and City
     desks: [states, city, odisha]
     net_ci: 142
-    items: 9
-    slots: [26, 15, 15, 15, 15, 15, 15, 14, 14]
+    items: 12
+    slots: [26, 15, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
     visual: one map
   - page: 4
     name: World
     desks: [world]
     net_ci: 135
-    items: 8
-    slots: [27, 16, 16, 16, 16, 15, 14, 14]
+    items: 11
+    slots: [27, 16, 16, 16, 16, 15, 14, 14, 6, 5, 5]
     visual: one photo, brief stack
   - page: 5
     name: Business
     desks: [business, markets, economy]
     net_ci: 128
-    items: 8
-    slots: [26, 15, 15, 15, 15, 15, 14, 14]
+    items: 11
+    slots: [26, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
     visual: one chart
   - page: 6
     name: Sport
     desks: [sport]
     net_ci: 128
-    items: 8
-    slots: [26, 15, 15, 15, 15, 15, 14, 14]
+    items: 11
+    slots: [26, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
     visual: two photos
   - page: 7
     name: Editorial and Op-ed
     desks: [opinion, editorial, features]
     net_ci: 120
-    items: 5
-    slots: [36, 21, 21, 21, 21]
+    items: 8
+    slots: [36, 21, 21, 21, 21, 6, 5, 5]
     visual: editorial cartoon
   - page: 8
     name: City and Sport back
     desks: [city, sport, states, technology]
     net_ci: 128
-    items: 9
-    slots: [22, 14, 14, 14, 14, 14, 14, 12, 12]
+    items: 12
+    slots: [22, 14, 14, 14, 14, 14, 14, 12, 12, 6, 5, 5]
     visual: one photo

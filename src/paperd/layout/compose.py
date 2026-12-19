@@ -15,6 +15,8 @@ Op-Eds are signed and represent the author. They never share a page.
 
 from __future__ import annotations
 
+import math
+
 import re
 from dataclasses import dataclass, field
 
@@ -72,6 +74,10 @@ class Box:
     image_caption: str = ""
     image_height_in: float = 0.0
     section: str = ""
+    #: where the column-flow packer set it, in inches from the frame's top-left.
+    #: -1 means "not placed explicitly", and the renderer falls back to rows.
+    x_in: float = -1.0
+    y_in: float = -1.0
 
 
 @dataclass(slots=True)
@@ -92,6 +98,7 @@ class Page:
             "boxes": [{
                 "story_id": b.story_id, "slot": b.slot, "shape": b.shape,
                 "cols": b.cols, "rows_in": b.rows_in, "ci": round(b.ci, 1),
+                "x_in": round(b.x_in, 3), "y_in": round(b.y_in, 3),
                 "kind": b.kind, "headline": b.headline, "size": b.size,
                 "lines": b.lines, "byline": b.byline, "signed": b.signed,
                 "dateline": b.dateline, "devices": b.devices,
@@ -341,6 +348,13 @@ MAX_PICTURE_IN = 5.2
 #: 21.46 in tall; masthead, folio and foot leave about 19.0 in of frame per column.
 FRAME_CI_PER_COLUMN = 19.0
 
+#: A page is expected to land in this band. The balancer will not push a page below it
+#: to help another, or it trades one hole for two.
+FILL_TARGET_LOW = 0.95
+
+#: The narrowest a story may be set. A one-column lead reads as a wire brief.
+MIN_SPAN = 2
+
 
 def _chunk_paragraphs(paras: list[str], budget_words: int,
                       *, span: int | None = None, capacity_ci: float | None = None
@@ -471,6 +485,258 @@ def _split_for_continuation(page: Page, grid: Grid) -> tuple[Page, list[Page]]:
     return page, extra
 
 
+def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
+                  design: Design) -> list[Page]:
+    """Fill pages down columns, the way a compositor sets a page.
+
+    A row is only as tall as its tallest story, so every shorter neighbour leaves a
+    hole beneath it - measured, that wasted a third of the page area and left the paper
+    at 81 percent while the copy would have fitted in eleven pages instead of twenty.
+
+    Here each story is set into the columns it spans, at the depth those columns have
+    reached, and those columns advance by its own depth. A three-column story simply
+    sits above whatever comes next in those three columns. Nothing is wasted.
+    """
+    columns = grid.columns
+    measure_in = grid.measure_in
+    gutter_in = grid.gutter_pt / 72.0
+    capacity = FRAME_CI_PER_COLUMN
+
+    pages: list[Page] = []
+    number = first_page - 1
+    cursors: list[float] = []
+    page: Page | None = None
+
+    def new_page() -> None:
+        nonlocal number, page, cursors
+        number += 1
+        page = Page(number=number, section=section,
+                    template="front" if not pages else "packed",
+                    folio=design.folio(section, number),
+                    colour=design.section_colour(section))
+        pages.append(page)
+        cursors = [0.0] * columns
+
+    def depth_of(box: Box) -> float:
+        return box.ci / max(1, box.cols) + float(box.image_height_in or 0.0)
+
+    def place(box: Box, span: int, *, overflow: bool = False) -> bool:
+        best_start, best_top = -1, float("inf")
+        for start in range(columns - span + 1):
+            top = max(cursors[start:start + span])
+            if top < best_top:
+                best_start, best_top = start, top
+        if best_start < 0:
+            return False
+        depth = box.ci / span + float(box.image_height_in or 0.0)
+        if not overflow and best_top + depth > capacity:
+            return False
+        box.cols = span
+        box.x_in = round(best_start * (measure_in + gutter_in), 3)
+        box.y_in = round(best_top, 3)
+        for i in range(best_start, best_start + span):
+            cursors[i] = best_top + depth + STORY_GAP_IN
+        return True
+
+    def spans_to_try(box: Box):
+        wanted = min(columns, max(MIN_SPAN, math.ceil(box.ci / capacity)))
+        # widen first: a tall story fits a WIDER span because the depth is shared,
+        # and narrowing only makes it deeper
+        return list(range(wanted, columns + 1)) + list(range(wanted - 1, MIN_SPAN - 1, -1))
+
+    # Set the biggest stories first. Bin-packing a page by size is what leaves the
+    # small items free to plug the inches left at the foot of a page; setting them in
+    # editorial order turns the page with three inches unused because the next story
+    # is five inches deep. The lead keeps its place at the head of the paper.
+    def depth_for_sort(b: Box) -> float:
+        span = min(columns, max(MIN_SPAN, math.ceil(b.ci / capacity)))
+        return b.ci / span + float(b.image_height_in or 0.0)
+
+    ordered = [boxes[0]] + sorted(boxes[1:], key=depth_for_sort, reverse=True) if boxes else []
+    new_page()
+    queue: list[Box] = list(ordered)
+    deferred: list[Box] = []
+    #: the column cursors as each page was left, so a later pass can fill its gaps
+    saved: dict[int, list[float]] = {}
+
+    while queue or deferred:
+        if not queue:
+            # everything left is a continuation of a story already on this page
+            new_page()
+            queue, deferred = deferred, []
+            continue
+
+        box = queue.pop(0)
+
+        # a story may not appear twice on one page - but the continuation must not
+        # strand the page either. It waits for the next page; the page carries on.
+        if box.story_id and any(b.story_id == box.story_id for b in page.boxes):
+            deferred.append(box)
+            continue
+
+        placed = any(place(box, span) for span in spans_to_try(box))
+        if not placed:
+            saved[page.number] = list(cursors)
+            fresh = all(c == 0.0 for c in cursors)
+            if fresh:
+                # nothing fits even an empty page: set it as wide as possible
+                place(box, columns, overflow=True)
+            else:
+                new_page()
+                queue.insert(0, box)
+                continue
+        page.boxes.append(box)
+        # keep the page's cursors current: the balancer needs every page's room, and
+        # a page that was never marked full had none recorded at all
+        saved[page.number] = list(cursors)
+
+    saved[page.number] = list(cursors)
+    pages = [pg for pg in pages if pg.boxes]
+
+    # ---- plug the gaps -----------------------------------------------------------
+    # When no whole story fits the inches left at the foot of a page, the page is
+    # turned and those inches are lost. A compositor fills them with a shorter story
+    # from further back. Same idea here: every page, in order, takes in any later
+    # story that fits the room its columns have left.
+    for index, pg in enumerate(pages[:-1]):
+        while True:
+            room = saved.get(pg.number)
+            if room is None:
+                break
+            taken = False
+            for later in pages[index + 1:]:
+                if len(later.boxes) <= 1:
+                    continue          # never strip a page bare to fill another
+                for box in list(later.boxes):
+                    if box.story_id and any(b.story_id == box.story_id for b in pg.boxes):
+                        continue
+                    cursors_backup = list(cursors)
+                    cursors[:] = room
+                    fits = any(place(box, span) for span in spans_to_try(box))
+                    if fits:
+                        room = list(cursors)
+                        saved[pg.number] = room
+                        later.boxes.remove(box)
+                        pg.boxes.append(box)
+                        taken = True
+                        cursors[:] = cursors_backup
+                        break
+                    cursors[:] = cursors_backup
+                if taken:
+                    break
+            if not taken:
+                break
+
+    # ---- even it out -------------------------------------------------------------
+    # Filling page after page leaves the last one a stub - 30 percent while the rest
+    # sit at 96 - and a stub page drags the average down more than any packing waste.
+    # Move stories off the fullest pages onto the emptiest until they are all within a
+    # few points of each other. Every page then reads as a page.
+    def fill_of(number: int) -> float:
+        room = saved.get(number)
+        return (max(room) / capacity) if room else 0.0
+
+    def recompute(pg: Page) -> None:
+        """Re-lay the page's own boxes: removing one leaves a hole where it was."""
+        backup = list(cursors)
+        cursors[:] = [0.0] * columns
+        kept: list[Box] = []
+        for box in pg.boxes:
+            placed = any(place(box, span) for span in spans_to_try(box))
+            if not placed:
+                placed = place(box, columns, overflow=True)
+            kept.append(box)
+        pg.boxes = kept
+        saved[pg.number] = list(cursors)
+        cursors[:] = backup
+
+    def place_on(pg: Page, box: Box) -> bool:
+        room = saved.get(pg.number)
+        if room is None:
+            return False
+        backup = list(cursors)
+        cursors[:] = room
+        ok = any(place(box, span) for span in spans_to_try(box))
+        if ok:
+            saved[pg.number] = list(cursors)
+        cursors[:] = backup
+        return ok
+
+    for _ in range(200):
+        if len(pages) < 2:
+            break
+        ranked = sorted(pages, key=lambda pg: fill_of(pg.number))
+        emptiest, fullest = ranked[0], ranked[-1]
+        if fill_of(fullest.number) - fill_of(emptiest.number) < 0.05:
+            break
+        if len(fullest.boxes) <= 1:
+            break
+        moved = False
+        for box in sorted(fullest.boxes, key=depth_of, reverse=True):
+            if box.story_id and any(b.story_id == box.story_id for b in emptiest.boxes):
+                continue
+            if place_on(emptiest, box):
+                fullest.boxes.remove(box)
+                emptiest.boxes.append(box)
+                recompute(fullest)
+                # never rob a good page to prop up a bad one: if the donor drops out
+                # of the band, put the story back where it was
+                if fill_of(fullest.number) < FILL_TARGET_LOW:
+                    emptiest.boxes.remove(box)
+                    fullest.boxes.append(box)
+                    recompute(fullest)
+                    recompute(emptiest)
+                    break
+                moved = True
+                break
+        if not moved:
+            break
+
+    # ---- cover every column ------------------------------------------------------
+    # A column with no story in it is a white stripe down the page. Widen the story
+    # above it to take the column: the copy re-flows into one more column and the
+    # stripe disappears.
+    def columns_covered(pg: Page) -> set[int]:
+        covered: set[int] = set()
+        for box in pg.boxes:
+            start = int(round(box.x_in / (measure_in + gutter_in)))
+            covered.update(range(start, start + max(1, box.cols)))
+        return covered
+
+    for pg in pages:
+        for _ in range(columns):
+            missing = [c for c in range(columns) if c not in columns_covered(pg)]
+            if not missing:
+                break
+            widened = False
+            for box in pg.boxes:
+                start = int(round(box.x_in / (measure_in + gutter_in)))
+                end = start + max(1, box.cols)
+                # only widen a story that starts at the top of the page, so nothing
+                # below it is displaced
+                if float(box.y_in) != 0.0:
+                    continue
+                if end in missing and end < columns:
+                    box.cols += 1
+                    widened = True
+                    break
+                if start - 1 in missing and start > 0:
+                    box.cols += 1
+                    box.x_in = round((start - 1) * (measure_in + gutter_in), 3)
+                    widened = True
+                    break
+            if not widened:
+                break
+
+    pages = [pg for pg in pages if pg.boxes]
+    # a page emptied by the gap-filling leaves a hole in the numbering
+    for new_number, pg in enumerate(pages, 1):
+        if pg.number != new_number:
+            pg.number = new_number
+            pg.folio = design.folio(pg.section, new_number)
+    return _finish_pages(pages, design, grid)
+
+
 def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
           design: Design) -> list[Page]:
     """Flow boxes into pages: fill the measure across, then down, then turn the page.
@@ -481,7 +747,6 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
     """
     import math
 
-    MIN_SPAN = 2
 
     def spans_for(row: list[Box]) -> list[int] | None:
         """Columns per box: enough that each fits a page, then shared out by copy."""
@@ -583,6 +848,11 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
             elif box.story_id:
                 box.continues_to = tail_page.get(box.story_id)
 
+    return _finish_pages(pages, design, grid)
+
+
+def _finish_pages(pages: list[Page], design: Design, grid: Grid) -> list[Page]:
+    """Name each page for its dominant section and fit its headlines."""
     # a page is named for the section most of its boxes come from, so the folio does
     # not say FRONT over a page of business copy
     for page in pages:
@@ -637,7 +907,7 @@ def compose(pages: dict[int, tuple[str, list[StoryCopy]]], *,
         for spill in extra:
             all_boxes.extend(spill.boxes)
 
-    return _pack(all_boxes, first_section, 1, grid, design)
+    return _pack_columns(all_boxes, first_section, 1, grid, design)
 
 
 def section_order_index(section: str) -> int:

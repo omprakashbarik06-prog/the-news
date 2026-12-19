@@ -488,6 +488,36 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
         # length - it runs to the next row, and the last row runs to the bottom
         # margin, with the leading loosened to land the copy there.
         content_right = PAGE_W - MARGIN_SIDE
+
+        # A page the column-flow packer has placed carries an explicit x and y for
+        # every box, in inches from the frame's top-left. Draw those where they were
+        # put; there are no rows to reconcile.
+        if any(float(b.get("x_in", -1)) >= 0 for b in (page.get("boxes") or [])):
+            placed = [b for b in (page.get("boxes") or [])
+                      if float(b.get("x_in", -1)) >= 0]
+            for box in sorted(placed, key=lambda b: (float(b.get("y_in", 0)),
+                                                     float(b.get("x_in", 0)))):
+                bx = MARGIN_SIDE + float(box["x_in"]) * 72
+                by = frame_top - float(box["y_in"]) * 72
+                report.boxes += 1
+                # The last story in a column is led out to the foot, or the column
+                # ends where its copy happened to stop and the page reads ragged.
+                span_pt = DEFAULT_GRID.span_width_pt(max(1, int(box.get("cols") or 1)))
+                def _overlaps(other: dict) -> bool:
+                    ox = MARGIN_SIDE + float(other["x_in"]) * 72
+                    ow = DEFAULT_GRID.span_width_pt(max(1, int(other.get("cols") or 1)))
+                    return ox < bx + span_pt and ox + ow > bx
+
+                below = [o for o in placed
+                         if o is not box
+                         and float(o.get("y_in", 0)) > float(box.get("y_in", 0))
+                         and _overlaps(o)]
+                foot = MARGIN_BOTTOM if not below else None
+                _draw_box(c, box, bx, by, design, fonts, style, report, bottom=foot)
+                report.drawn_boxes += 1
+            c.showPage()
+            continue
+
         # (box, x, row_top, row index). The row index is carried, not searched for:
         # looking it up by float value bound a box to the wrong row when two rows
         # shared a top, and that box then ran to the page foot over the stories below.
