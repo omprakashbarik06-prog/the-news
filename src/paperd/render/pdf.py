@@ -391,6 +391,21 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         snippet = (box.get("text") or "").strip().split(". ")[0][:90]
         c.drawString(x + 34, y - 40, snippet)
         c.setFillColor(black)
+    # the tail of a story says which page it came from
+    if box.get("continues_from") is not None:
+        c.setFont(fonts["sans_label"].name, 7)
+        c.setFillColor(HexColor("#666666"))
+        c.drawString(x, y - 8, f"Continued from page {box['continues_from']}")
+        y -= 13
+        c.setFillColor(black)
+
+    if box.get("continues_to"):
+        c.setFont(fonts["sans_label"].name, 7)
+        c.setFillColor(HexColor("#666666"))
+        c.drawString(x, y - 8, f"Continued on page {box['continues_to']}")
+        y -= 13
+        c.setFillColor(black)
+
     if "spot_illustration" in (box.get("devices") or []):
         c.setStrokeColor(HexColor("#bbbbbb"))
         c.rect(x, y - body_height, 60, 60, stroke=1, fill=0)

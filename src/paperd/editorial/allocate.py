@@ -35,6 +35,26 @@ DEFAULT_FRONT = {
 }
 
 
+#: A page should read like a page, not like a list of equal-length reports: one long
+#: piece to lead it, medium reports through the middle, short briefs to finish. The
+#: bands are the ones a sub-editor uses.
+LENGTH_BANDS: tuple[tuple[str, int, int], ...] = (
+    ("high", 700, 10**9),
+    ("medium", 350, 700),
+    ("low", 150, 350),
+    ("very_low", 0, 150),
+)
+#: The order a page acquires them in.
+LENGTH_ORDER = ("high", "medium", "low", "very_low")
+
+
+def length_class(words: int) -> str:
+    for name, low, high in LENGTH_BANDS:
+        if low <= words < high:
+            return name
+    return "very_low"
+
+
 @dataclass(slots=True)
 class Candidate:
     """A scored story, ready to be placed."""
@@ -182,6 +202,21 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
             # page otherwise led with two Bengal mine-explosion live blogs
             on_page = [by_id[p.story_id] for p in plan.placements if p.page == page_no]
             pool = [c for c in pool if not _same_event(c, on_page)]
+
+            # variety: a page of same-length reports reads flat. Prefer the length
+            # band this page does not have yet, falling back to score when the band
+            # is empty - a paper with no long read is better than a paper with a hole.
+            on_page_classes = {length_class(by_id[p.story_id].body_words)
+                               for p in plan.placements if p.page == page_no}
+            if slot_index == 0:
+                wanted = "high" if any(length_class(c.body_words) == "high"
+                                       for c in pool) else "medium"
+            else:
+                missing = [c for c in LENGTH_ORDER if c not in on_page_classes]
+                wanted = missing[0] if missing else "low"
+            in_band = [c for c in pool if length_class(c.body_words) == wanted]
+            if in_band:
+                pool = in_band
 
             if not pool:
                 continue
