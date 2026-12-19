@@ -177,6 +177,43 @@ def test_the_copy_runs_to_the_bottom_margin(tmp_path):
     assert margin - lowest < 150, f"body stops {margin - lowest:.0f}pt short"
 
 
+def test_a_wide_box_with_short_copy_fills_all_its_columns(tmp_path):
+    """A story spanning eight columns must reach the eighth.
+
+    Flowing left to right until the copy ran out left the right-hand columns of a wide
+    box bare - measured on a real edition, a story spanning eight columns reached only
+    the sixth, and two columns printed nothing at all. The copy is balanced across the
+    box's own columns instead.
+    """
+    import pymupdf
+
+    body = "\n\n".join(" ".join(["word"] * 40) for _ in range(6))
+    model = {"pages": [{"page": 1, "section": "front", "folio": "FRONT \u00b7 1",
+                        "colour": "#111",
+                        "boxes": [{"story_id": 1, "slot": "s1", "cols": 8, "ci": 60.0,
+                                   "kind": "standard", "headline": "A wide short story",
+                                   "size": 18, "lines": ["A wide short story"],
+                                   "devices": [], "words": 240, "text": body,
+                                   "x_in": 0.0, "y_in": 0.0, "depth_in": 7.5}]}]}
+    out = tmp_path / "wide.pdf"
+    render(model, out)
+    page = pymupdf.open(out)[0]
+
+    side, measure, gutter = 15 * 72 / 25.4, 1.6 * 72, 10.0
+    filled = set()
+    for blk in page.get_text("dict")["blocks"]:
+        if blk.get("type") != 0:
+            continue
+        for line in blk["lines"]:
+            if "".join(s["text"] for s in line["spans"]).strip():
+                x = line["bbox"][0]
+                for i in range(8):
+                    x0 = side + i * (measure + gutter)
+                    if x0 - 4 <= x < x0 + measure + 4:
+                        filled.add(i)
+    assert len(filled) == 8, f"only columns {sorted(filled)} carry copy"
+
+
 def test_a_story_with_a_picture_draws_it(tmp_path):
     """The picture sits under the headline, with its credit beneath."""
     from PIL import Image

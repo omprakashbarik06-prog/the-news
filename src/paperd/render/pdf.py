@@ -65,6 +65,18 @@ def _body_style(fonts: dict, design: Design) -> ParagraphStyle:
     )
 
 
+def _copy_height(paras: list[str], width: float, style: ParagraphStyle) -> float:
+    """How tall this copy is when set at this width, in points."""
+    total = 0.0
+    for para in paras:
+        try:
+            _, h = Paragraph(para, style).wrap(width, 100_000)
+        except Exception:
+            continue
+        total += h + getattr(style, "spaceAfter", 0)
+    return total
+
+
 def _printable(text: str, face) -> str:
     """Make text drawable in `face`: unsupported characters become what a paper prints.
 
@@ -428,6 +440,26 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         return
 
     sub_w = (width - (cols - 1) * grid.gutter_pt) / cols
+
+    # Balance the copy across the box's own columns.
+    #
+    # Flowing left to right until the copy runs out leaves the right-hand columns of a
+    # wide box bare: measured on a real edition, a story spanning eight columns reached
+    # only the sixth and two columns printed nothing at all. The copy is measured once,
+    # then each column is given an equal share of it, so a box is as full on its right
+    # as on its left.
+    if cols > 1:
+        needed = _copy_height(paras, sub_w, style)
+        # Only when the copy is too short to reach the last column. A box whose copy
+        # nearly fills its span is left alone and flows to the foot as before; shrinking
+        # every wide box to its copy would leave white at the bottom of the page.
+        # Justification loosens the leading to fill a column, so a copy that can be
+        # stretched to reach the last column is left to it. Balancing is for the copy
+        # that cannot: even at MAX_JUSTIFY it would stop short, and the right-hand
+        # columns would print nothing at all.
+        if 0 < needed * MAX_JUSTIFY < cols * body_height:
+            body_height = min(body_height, needed / cols)
+
     if bottom is not None:
         style = _justified_style(style, paras, sub_w, body_height, cols)
     cursor_x = x

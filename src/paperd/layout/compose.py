@@ -799,7 +799,8 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
     # ---- cover every column ------------------------------------------------------
     # A column with no story in it is a white stripe down the page. Widen the story
     # above it to take the column: the copy re-flows into one more column and the
-    # stripe disappears.
+    # stripe disappears. Run at the end as well as here, because the passes below
+    # move boxes and can leave a column bare after this has already been through.
     def columns_covered(pg: Page) -> set[int]:
         covered: set[int] = set()
         for box in pg.boxes:
@@ -807,30 +808,33 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
             covered.update(range(start, start + max(1, box.cols)))
         return covered
 
-    for pg in pages:
-        for _ in range(columns):
-            missing = [c for c in range(columns) if c not in columns_covered(pg)]
-            if not missing:
-                break
-            widened = False
-            for box in pg.boxes:
-                start = int(round(box.x_in / (measure_in + gutter_in)))
-                end = start + max(1, box.cols)
-                # only widen a story that starts at the top of the page, so nothing
-                # below it is displaced
-                if float(box.y_in) != 0.0:
-                    continue
-                if end in missing and end < columns:
-                    box.cols += 1
-                    widened = True
+    def cover_columns() -> None:
+        for pg in pages:
+            for _ in range(columns):
+                missing = [c for c in range(columns) if c not in columns_covered(pg)]
+                if not missing:
                     break
-                if start - 1 in missing and start > 0:
-                    box.cols += 1
-                    box.x_in = round((start - 1) * (measure_in + gutter_in), 3)
-                    widened = True
+                widened = False
+                for box in pg.boxes:
+                    start = int(round(box.x_in / (measure_in + gutter_in)))
+                    end = start + max(1, box.cols)
+                    # only widen a story that starts at the top of the page, so nothing
+                    # below it is displaced
+                    if float(box.y_in) != 0.0:
+                        continue
+                    if end in missing and end < columns:
+                        box.cols += 1
+                        widened = True
+                        break
+                    if start - 1 in missing and start > 0:
+                        box.cols += 1
+                        box.x_in = round((start - 1) * (measure_in + gutter_in), 3)
+                        widened = True
+                        break
+                if not widened:
                     break
-            if not widened:
-                break
+
+    cover_columns()
 
     # ---- one copy of a story per page, whatever the passes did -------------------
     # The gate refuses an edition where a story appears twice on a page, and it is
@@ -864,6 +868,26 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
             page.boxes.append(box)
             pages.append(page)
             saved[page.number] = list(cursors)
+
+    # ---- nothing may sit below the frame ----------------------------------------
+    # A box that did not fit was forced onto the page it was already on, and started
+    # at the cursor - measured on a real edition, five inches below the bottom margin,
+    # where it drew a sliver in seven columns and nothing in the eighth. It belongs on
+    # a page of its own, not off the edge of this one.
+    spilled: list[Box] = []
+    for pg in pages:
+        for box in list(pg.boxes):
+            if float(box.y_in) + float(box.depth_in) > capacity + 0.01:
+                pg.boxes.remove(box)
+                spilled.append(box)
+    for box in spilled:
+        new_page()
+        place(box, columns, overflow=True)
+        page.boxes.append(box)
+        saved[page.number] = list(cursors)
+
+    # the sweep above can leave a column bare - cover them one last time
+    cover_columns()
 
     pages = [pg for pg in pages if pg.boxes]
     # a page emptied by the gap-filling leaves a hole in the numbering
