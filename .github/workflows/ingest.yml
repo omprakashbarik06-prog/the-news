@@ -79,7 +79,7 @@ jobs:
                         --limit "${LIMIT:-25}" --json
 
       - name: Fetch pictures for stories already stored
-        run: paperd media --limit 400
+        run: paperd media --limit 2000
 
       - name: Report
         run: |
@@ -126,6 +126,12 @@ jobs:
         # JPEG. That is a behaviour, and behaviours drift - this refuses to publish an
         # edition that has slipped back to lossless images or grown past the budget.
         run: python scripts/check_pdf.py data/edition.pdf --max-mb 12
+
+      - name: Measure how full the pages are
+        # Ink depth lies - text can reach the bottom while half the page is white.
+        # This measures every column and prints the number, so a page that is
+        # two-thirds full shows up as a number rather than a surprise on a phone.
+        run: python scripts/measure_fill.py data/edition.pdf --min 92 --page-min 85
 
       - name: Publish the edition as a release
         # The PDF is the deliverable, so it goes where GitHub keeps deliverables: a
