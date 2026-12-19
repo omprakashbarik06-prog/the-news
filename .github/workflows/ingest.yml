@@ -109,6 +109,21 @@ jobs:
       - name: Enrich - entities and novelty
         run: paperd enrich --edition-date "$(date -u +%F)"
 
+      - name: Save database + cache
+        # Before the paper is built, not after. `paperd edition` exits 1 when the pages
+        # come out under target, and a failing step stops the job - so the save that
+        # sat below it never ran, and tomorrow's novelty check started from a database
+        # that had forgotten today. Ingest, cluster and enrich are the expensive part
+        # and the part worth keeping; the build can be repeated.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/paperd.db
+            data/cache
+            data/media
+          key: paperd-${{ github.run_id }}
+
       - name: Build the edition - fetch more copy until it fills
         # One command instead of five, because a thin paper is not a shortage of news:
         # the editorial had 2,076 candidates and placed 69. If the page fill comes out
@@ -125,14 +140,18 @@ jobs:
       - name: Export for the editorial stage
         run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
 
-      - name: Save database + cache
+      - name: Save the built edition alongside it
+        # the build writes the page model and the PDF; keep those too, even on failure
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
             data/paperd.db
             data/cache
             data/media
-          key: paperd-${{ github.run_id }}
+            data/pages.json
+            data/edition.pdf
+          key: paperd-built-${{ github.run_id }}
 
       - name: Check the edition is optimised
         # The renderer resamples photographs to print resolution and embeds them as
@@ -185,11 +204,14 @@ jobs:
           set -euo pipefail
           CUTOFF="$(date -u -d "90 days ago" +%Y-%m-%d)"
           echo "keeping releases published on or after $CUTOFF"
+          # only this paper's own releases. Without the tag filter a software release
+          # such as v0.2.0 published on the same repo would be deleted by the 90-day
+          # sweep, which is a destructive act nobody asked for.
           gh release list --limit 400 \
             --json tagName,createdAt \
-            --jq '.[] | "\(.createdAt[0:10])\t\(.tagName)"' |
+            --jq '.[] | select(.tagName | startswith("The-News-")) | "\(.createdAt[0:10])\t\(.tagName)"' |
           while IFS=$'\t' read -r created tag; do
-            if [[ "$created" < "$CUTOFF" ]]; then
+            if [[ -n "$tag" && "$created" < "$CUTOFF" ]]; then
               echo "  retiring $tag (published $created)"
               gh release delete "$tag" --yes --cleanup-tag
             fi
