@@ -20,7 +20,10 @@ on:
       limit:
         description: "Max items per source (blank = all)"
         required: false
-        default: "100"
+        # 200, not 100. The paper prints 37 pages and the pool ran out of copy for the
+        # thin sections: the fetch was the ceiling, not the news. With more per source
+        # each section has enough to fill its last page instead of ending half-way.
+        default: "200"
 
 concurrency:
   group: ingest
@@ -87,7 +90,7 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit }}
         run: |
           paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
-                        --limit "${LIMIT:-100}" --json
+                        --limit "${LIMIT:-200}" --json
 
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 2000
@@ -106,17 +109,16 @@ jobs:
       - name: Enrich - entities and novelty
         run: paperd enrich --edition-date "$(date -u +%F)"
 
-      - name: Editorial - filter, score, allocate
-        run: paperd editorial --edition-date "$(date -u +%F)"
-
-      - name: Copy desk - clean, style, fit
-        run: paperd copydesk --edition-date "$(date -u +%F)"
-
-      - name: Render the edition as PDF
+      - name: Build the edition - fetch more copy until it fills
+        # One command instead of five, because a thin paper is not a shortage of news:
+        # the editorial had 2,076 candidates and placed 69. If the page fill comes out
+        # under target, this goes back to the editorial asking for more slots, lifts
+        # the desk caps that were limiting it, and lowers the word floor, up to four
+        # times. The fullest attempt is what ends up on disk.
         run: |
-          paperd layout --edition-date "$(date -u +%F)" --out data/pages.json
-          paperd autofit --model data/pages.json --out data/pages.json
-          paperd render --model data/pages.json --out data/edition.pdf
+          paperd edition --edition-date "$(date -u +%F)" \
+                         --target-fill 90 --max-attempts 4 --min-words 80 \
+                         --model data/pages.json --out data/edition.pdf
           paperd measure --model data/pages.json
           paperd gate --model data/pages.json
 
