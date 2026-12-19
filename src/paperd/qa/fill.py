@@ -111,9 +111,20 @@ def measure_pdf(path: Path) -> FillReport:
     return report
 
 
+def ensure_table(session: Session) -> None:
+    """Create the table if this database predates it.
+
+    A cached database restored from an earlier run has no page_fills table, and a
+    measurement step that crashes on it takes the whole 6am run down. The table is
+    created on demand instead of relying on `init` having run against this file.
+    """
+    PageFill.__table__.create(session.get_bind(), checkfirst=True)
+
+
 def record(session: Session, report: FillReport, edition_date: dt.date,
            pdf: Path | None = None) -> int:
     """Store one row per page, replacing anything already recorded for that date."""
+    ensure_table(session)
     session.execute(PageFill.__table__.delete().where(PageFill.edition_date == edition_date))
     for measured in report.pages:
         session.add(PageFill(
@@ -127,6 +138,7 @@ def record(session: Session, report: FillReport, edition_date: dt.date,
 
 def history(session: Session, limit: int = 14) -> list[tuple[dt.date, float, float, int]]:
     """Mean and worst fill per edition, newest first - the trend, not the snapshot."""
+    ensure_table(session)
     rows = session.execute(
         select(PageFill.edition_date,
                func.avg(PageFill.fill),

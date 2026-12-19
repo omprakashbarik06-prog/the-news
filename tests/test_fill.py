@@ -105,3 +105,27 @@ def test_history_reports_the_trend_not_the_snapshot(tmp_path):
 def test_the_target_band_is_the_one_asked_for():
     assert TARGET_LOW == 95.0
     assert PAGE_FLOOR == 85.0
+
+
+def test_the_table_is_created_on_a_database_that_never_had_it(tmp_path):
+    """A cached database restored from an earlier run has no page_fills table.
+
+    A measurement step that crashes on that takes the whole 6am run down, so the table
+    is created on demand rather than relying on `init` having seen this file.
+    """
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.orm import Session
+
+    from paperd.store.models import Base
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE page_fills")
+    assert "page_fills" not in inspect(engine).get_table_names()
+
+    pdf = _pdf(tmp_path, 2)
+    with Session(engine) as session:
+        record(session, measure_pdf(pdf), dt.date(2026, 12, 19), pdf)
+        assert "page_fills" in inspect(engine).get_table_names()
+        assert len(history(session, limit=5)) == 1
