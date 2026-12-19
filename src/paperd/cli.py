@@ -924,6 +924,54 @@ def cmd_layout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fill(args: argparse.Namespace) -> int:
+    """Measure how full every column is, record it, and show the trend."""
+    import datetime as dt
+    from pathlib import Path
+
+    from paperd.qa.fill import PAGE_FLOOR, TARGET_HIGH, TARGET_LOW, history, measure_pdf, record
+    from paperd.store.db import session_scope
+
+    pdf = Path(args.pdf)
+    if not pdf.exists():
+        print(f"no PDF at {pdf} - did the render step run?")
+        return 2
+
+    report = measure_pdf(pdf)
+    edition = dt.date.fromisoformat(args.edition_date) if args.edition_date else dt.date.today()
+    report.edition_date = edition
+
+    print(f"fill: {report.summary()}")
+    if args.verbose:
+        for page in report.pages:
+            print(f"  p{page.page:>2} {page.fill:5.1f}%"
+                  + (f"  ({page.empty_columns} empty columns)" if page.empty_columns else ""))
+
+    if not args.no_record:
+        with session_scope() as session:
+            record(session, report, edition, pdf)
+        print(f"  recorded {len(report.pages)} page(s) for {edition}")
+
+    with session_scope() as session:
+        rows = history(session, limit=args.history)
+    if rows:
+        print("  recent editions:")
+        for day, mean, worst, pages in rows:
+            flag = "" if mean >= TARGET_LOW else "  <-- below target"
+            print(f"    {day}  mean {mean:5.1f}%  worst {worst:5.1f}%  {pages} pages{flag}")
+
+    ok, problems = report.verdict(
+        low=args.min if args.min is not None else TARGET_LOW,
+        high=args.max if args.max is not None else TARGET_HIGH,
+        floor=args.page_min if args.page_min is not None else PAGE_FLOOR)
+    if not ok:
+        for line in problems:
+            print(f"  FAIL {line}")
+        return 1
+    print("  OK inside the target band")
+    return 0
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
     """Stage 10: decide whether this edition may print."""
     from pathlib import Path
@@ -1295,6 +1343,17 @@ def build_parser() -> argparse.ArgumentParser:
                       help="treat quality findings as failures too")
     gate.add_argument("--verbose", action="store_true", help="print every finding")
     gate.set_defaults(func=cmd_gate)
+
+    fill = sub.add_parser("fill", help="measure, record and trend page fill")
+    fill.add_argument("--pdf", default="data/edition.pdf")
+    fill.add_argument("--edition-date", default=None)
+    fill.add_argument("--min", type=float, default=None)
+    fill.add_argument("--max", type=float, default=None)
+    fill.add_argument("--page-min", type=float, default=None)
+    fill.add_argument("--history", type=int, default=14)
+    fill.add_argument("--no-record", action="store_true")
+    fill.add_argument("--verbose", action="store_true")
+    fill.set_defaults(func=cmd_fill)
 
     rejected = sub.add_parser("rejected", help="why candidates were dropped, by reason")
     rejected.add_argument("--show", type=int, default=0, help="also list the N most recent")

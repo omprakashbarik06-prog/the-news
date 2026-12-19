@@ -38,6 +38,32 @@ No secrets are needed. The workflow uses the repository's own `GITHUB_TOKEN`, an
   retire any release older than 90 days
 ```
 
+## Page fill is measured and kept
+
+`paperd fill` reads the finished PDF and measures, for every column of every page, how
+far down the page the type actually runs. Ink depth lies — a page can reach the bottom
+margin with half of it white, which is what the early editions looked like — so this
+measures the thing the reader sees.
+
+The numbers are **recorded in the database**, one row per page per edition, and the
+database is cached between runs. So every edition leaves a record, and the question
+"is the paper getting emptier?" has an answer instead of a memory:
+
+```
+$ paperd fill --pdf data/edition.pdf
+fill: 20 pages, mean 92.5%, worst page 73.5%, 0 empty column(s)
+  recorded 20 page(s) for 2026-12-19
+  recent editions:
+    2026-12-19  mean  92.5%  worst  73.5%  20 pages  <-- below target
+    2026-12-18  mean  91.2%  worst  70.1%  21 pages  <-- below target
+  FAIL mean fill 92.5% is below 95.0%
+```
+
+The target band is **95–98.5%**, with no single page under **85%**. Below the band the
+page has a hole; above it the page reads as crammed. The command exits non-zero when
+the edition is outside the band, so the workflow fails on it rather than publishing a
+half-empty paper.
+
 ## Things worth knowing
 
 - **The window is exactly 24 hours.** One value — `EXPORT_WINDOW: 24h` — drives

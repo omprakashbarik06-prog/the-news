@@ -231,6 +231,30 @@ class RejectedItem(Base):
     seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PageFill(Base):
+    """How full each page of a published edition actually was.
+
+    Stored rather than printed: a number that only exists in a CI log is gone when the
+    log rotates, and the question that matters is whether the paper is getting emptier
+    over time, not how today compares to nothing.
+    """
+
+    __tablename__ = "page_fills"
+    __table_args__ = (
+        UniqueConstraint("edition_date", "page", name="uq_page_fill_date_page"),
+        Index("ix_page_fill_date", "edition_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    edition_date: Mapped[dt.date] = mapped_column(Date, index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    fill: Mapped[float] = mapped_column(Float)
+    empty_columns: Mapped[int] = mapped_column(Integer, default=0)
+    pdf_size_mb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    measured_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=lambda: dt.datetime.now(dt.timezone.utc))
+
+
 class Media(Base):
     """A downloaded asset belonging to an article (the media manifest).
 
