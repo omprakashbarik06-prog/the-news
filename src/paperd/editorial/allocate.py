@@ -259,6 +259,13 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
         if placed_here:
             plan.pages_filled += 1
 
+    # A section with two planned pages must appear on both. The greedy pass fills the
+    # first page of a section before the second sees anything, so on a day when sport
+    # filed exactly one page's worth, page 14 printed as a blank sheet carrying the
+    # note "No sport copy was filed for this page today" - true, and not what the plan
+    # asked for. Spread a section's stories across its pages instead.
+    _balance_shared_pages(plan, pages)
+
     plan.pages_required = _pages_needed(plan, pages)
     plan.improvements = _local_search(plan, by_id, pages, front_cfg, desk_caps,
                                       max_per_source, iterations=local_search_iterations)
@@ -293,6 +300,37 @@ def _same_event(candidate: Candidate, on_page: list[Candidate]) -> bool:
         if len(slug_a & slug_b) >= SLUG_SHARED:
             return True
     return False
+
+
+def _balance_shared_pages(plan: Plan, pages: list[dict]) -> int:
+    """Give every planned page of a section something, when the section has enough.
+
+    Only fires when one of a section's pages is empty and another holds more than one
+    story: moving one leaves the donor a page and gives the empty page a lead. It never
+    invents copy, and a section that filed for one page stays on one page.
+    """
+    by_section: dict[str, list[int]] = {}
+    for page in pages:
+        by_section.setdefault(str(page.get("section") or ""), []).append(int(page["page"]))
+
+    moved = 0
+    for section, numbers in by_section.items():
+        if len(numbers) < 2:
+            continue
+        for _ in range(len(numbers)):
+            counts = {n: sum(1 for p in plan.placements if p.page == n) for n in numbers}
+            empty = [n for n in numbers if counts[n] == 0]
+            donors = [n for n in numbers if counts[n] > 1]
+            if not empty or not donors:
+                break
+            target = empty[0]
+            donor = max(donors, key=lambda n: counts[n])
+            # the lowest-scoring placement goes, so the donor keeps its best page
+            victim = min((p for p in plan.placements if p.page == donor),
+                         key=lambda p: getattr(p, "score", 0.0))
+            victim.page = target
+            moved += 1
+    return moved
 
 
 def _pages_needed(plan: Plan, pages: list[dict]) -> int:
