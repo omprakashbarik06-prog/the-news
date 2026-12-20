@@ -75,6 +75,11 @@ class Box:
     image_path: str = ""
     image_credit: str = ""
     image_caption: str = ""
+    #: "sudoku" draws a grid instead of flowing copy; empty is ordinary text
+    kind: str = ""
+    grid: list = field(default_factory=list)
+    #: column-inches a furniture block occupies whatever its word count says
+    fixed_ci: float = 0.0
     image_height_in: float = 0.0
     section: str = ""
     #: where the column-flow packer set it, in inches from the frame's top-left.
@@ -114,6 +119,7 @@ class Page:
                 "image_path": b.image_path, "image_credit": b.image_credit,
                 "image_caption": b.image_caption, "section": b.section,
                 "image_height_in": b.image_height_in,
+                "grid": b.grid,
             } for b in self.boxes],
         }
 
@@ -133,6 +139,11 @@ class StoryCopy:
     image_path: str = ""
     image_credit: str = ""
     image_caption: str = ""
+    #: "sudoku" draws a grid instead of flowing copy; empty is ordinary text
+    kind: str = ""
+    grid: list = field(default_factory=list)
+    #: column-inches a furniture block occupies whatever its word count says
+    fixed_ci: float = 0.0
 
 
 def _page_kind(section: str) -> str:
@@ -223,7 +234,10 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
         page.boxes.append(Box(
             story_id=copy.story_id, slot=slot.id, shape=shape_for_ci(copy.ci),
             cols=cols, rows_in=round(grid.rows_to_ci(grid.ci_to_rows(copy.ci)), 2),
-            ci=copy.ci, kind=_kind_for(slot.shape, copy.ci),
+            # a widget says what it is; anything else is classified from its shape
+            ci=copy.ci,
+            kind=(copy.kind or _kind_for(slot.shape, copy.ci)),
+            grid=list(copy.grid or []),
             headline=fitted.text, size=fitted.size, lines=fitted.lines,
             byline="" if design.unsigned(section) else copy.byline,
             signed=signed, dateline=copy.dateline,

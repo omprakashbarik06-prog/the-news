@@ -496,6 +496,21 @@ sections:
     - explainer
     - deep dive
     - photo essay
+  speaking_tree:
+    label: Speaking Tree
+    priority: 1.0
+    editorial_mode: column
+    keywords:
+    - speaking tree
+    - spirituality
+    - inner peace
+    - meditation
+    - consciousness
+    - devotion
+    - satsang
+    - guru
+    - karma
+    - dharma
 topics:
   elections:
   - election
@@ -600,12 +615,15 @@ editorial:
     world: 18
     business: 16
     sport: 16
-    opinion: 12
+    opinion: 16
     editorial: 6
     city: 16
     states: 16
     courts: 10
     markets: 12
-    analysis: 10
+    analysis: 14
     science: 12
     technology: 12
+    speaking_tree: 2
+    long_read: 8
+    culture: 6

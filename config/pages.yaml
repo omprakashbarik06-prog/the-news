@@ -301,3 +301,24 @@ pages:
   - 5
   - 5
   visual: science, technology, health, climate, space
+- page: 16
+  name: Back Page
+  section: back
+  desks:
+  - long_read
+  - speaking_tree
+  - culture
+  - analysis
+  - opinion
+  net_ci: 120
+  items: 8
+  slots:
+  - 40
+  - 26
+  - 16
+  - 12
+  - 10
+  - 8
+  - 6
+  - 5
+  visual: lead read, the Speaking Tree column, weather, markets, Sudoku

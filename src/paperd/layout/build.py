@@ -81,6 +81,78 @@ def _plan_is_fixed() -> bool:
     return bool(data.get("fixed"))
 
 
+#: What one page holds: eight columns of 19 inches. Leave a little for the headline
+#: furniture and the gap between stories.
+PAGE_BUDGET_CI = 8 * 19.0 * 0.97
+#: the back page's generated furniture - never dropped
+WIDGET_KINDS = {"sudoku", "markets", "weather", "onthisday", "digest", "picture"}
+
+
+def _trim_boxes_to_page(page, report) -> None:
+    """Drop the lowest-value boxes from a page until it fits.
+
+    Widgets are never dropped - the Sudoku is the page's promise - and neither is the
+    lead. What goes is the last brief, which is the story the page can most afford.
+    """
+    budget = PAGE_BUDGET_CI
+    while sum(b.ci for b in page.boxes) > budget and len(page.boxes) > 1:
+        # a story's kind is "standard" or "brief"; the furniture's kinds are named
+        droppable = [b for b in page.boxes if b.kind not in WIDGET_KINDS]
+        if len(droppable) <= 1:
+            break
+        victim = min(droppable, key=lambda b: b.ci)
+        page.boxes.remove(victim)
+        report.empty_slots.append(
+            f"p{page.number} {victim.slot}: dropped to fit the page "
+            f"({victim.ci:.0f} ci over budget)")
+
+
+def _fit_to_page(copies: list[StoryCopy]) -> list[StoryCopy]:
+    """Trim a page's copies to its capacity, keeping the widgets and the longest reads."""
+    widgets = [c for c in copies if c.kind]
+    stories = sorted((c for c in copies if not c.kind), key=lambda c: -c.ci)
+    widget_ci = sum(c.ci for c in widgets)
+    kept: list[StoryCopy] = []
+    running = widget_ci
+    for copy in stories:
+        if running + copy.ci > PAGE_BUDGET_CI:
+            continue
+        kept.append(copy)
+        running += copy.ci
+    # the widgets go first on the page so the packer does not bury the puzzle
+    return kept + widgets
+
+
+def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
+    """The widgets of the back page, as slots the composer can place."""
+    import datetime as dt
+
+    from paperd.widgets import build_page
+
+    day = edition_date if isinstance(edition_date, dt.date) else dt.date.today()
+    try:
+        page = build_page(day)
+    except Exception:
+        # the back page must never stop the paper; without it the page prints with
+        # whatever stories it has and the fill measure says so
+        return []
+    out: list[StoryCopy] = []
+    for i, block in enumerate(page.get("blocks") or []):
+        out.append(StoryCopy(
+            story_id=-(i + 1),                 # negative: not a story, and never joins one
+            headline=block.get("heading") or "",
+            section="back",
+            ci=float(block.get("ci") or 4.0),
+            words=len((block.get("text") or "").split()),
+            byline=block.get("byline") or "",
+            dateline=block.get("source") or "",
+            text=block.get("text") or "",
+            kind=block.get("kind") or "",
+            grid=(block.get("extra") or {}).get("puzzle") or [],
+        ))
+    return out
+
+
 def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutReport:
     if isinstance(edition_date, str):
         edition_date = dt.date.fromisoformat(edition_date)
@@ -186,6 +258,28 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
                     copy.image_path = f"held:{held}"
                     copy.image_credit = "photograph held"
 
+    # ---- the back page's furniture ------------------------------------------------
+    # Weather, markets, On This Day, the digest and the Sudoku are not stories: they are
+    # generated at build time and handed to the composer as ordinary slots, so the page
+    # flows, measures and gates like every other page. A widget that cannot answer is
+    # left out; the Sudoku never is.
+    # A back page may have no editorial slots at all - it is furniture and a column,
+    # not a desk. Give it an entry so the widgets have somewhere to go.
+    if not any(section == "back" for section, _ in pages.values()):
+        for planned in _planned_pages():
+            if str(planned.get("section")) == "back":
+                pages[int(planned["page"])] = ("back", [])
+                break
+    for number, (section, copies) in list(pages.items()):
+        if section == "back":
+            copies.extend(_back_page_copies(edition_date, session))
+            # A fixed page holds what it holds. The editorial happily allocates eleven
+            # slots to the back page and they came to 207 column-inches on a 152-inch
+            # page - the boxes overflowed and the renderer clipped them. Keep the
+            # reading matter that fits, longest first, and let the furniture sit under
+            # it: the widgets are cheap and the stories are what the page is for.
+            copies[:] = _fit_to_page(copies)
+
     # A plan that declares itself fixed is printed as written: one page per entry, in
     # order. Otherwise the composer decides how many pages each section needs.
     if _plan_is_fixed():
@@ -201,6 +295,12 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
                     f"p{planned['page']} {planned.get('name')}: no copy filed")
         composed.sort(key=lambda pg: pg.number)
         report.fixed_pages = True
+        # The composer sizes each box to its copy at the width it ends up with, so a
+        # page can come out heavier than the copies suggested. Trim the back page after
+        # packing, not before: the briefs go first, the widgets stay.
+        for pg in composed:
+            if pg.section == "back":
+                _trim_boxes_to_page(pg, report)
     else:
         composed = compose(pages)
     report.pages = len(composed)

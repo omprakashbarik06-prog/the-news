@@ -78,6 +78,77 @@ def _copy_height(paras: list[str], width: float, style: ParagraphStyle) -> float
     return total
 
 
+def _draw_table(c, box: dict, x: float, y: float, width: float, height: float,
+                design, fonts) -> float:
+    """A list of facts drawn as rows with rules between them.
+
+    A markets strip set as flowing prose is a paragraph, and a paragraph of numbers is
+    unreadable. Rows, a rule between them, and the type left-aligned: the shape tells
+    the reader it is a table before they read a word of it.
+    """
+    rows = [r.strip() for r in (box.get("text") or "").split("\n") if r.strip()]
+    if not rows:
+        return y
+    row_h = min(16.0, height / max(1, len(rows)))
+    c.setStrokeColor(HexColor("#cccccc"))
+    c.setLineWidth(0.3)
+    cursor = y
+    for i, row in enumerate(rows):
+        c.setFont(fonts["sans_label"].name, 7.2)
+        c.setFillColor(HexColor("#222222"))
+        text = _printable(row[:78], fonts["sans_label"])
+        c.drawString(x, cursor - row_h * 0.68, text)
+        cursor -= row_h
+        if i < len(rows) - 1:
+            c.line(x, cursor + 3, x + width, cursor + 3)
+    c.setFillColor(black)
+    return cursor
+
+
+def _draw_sudoku(c, box: dict, x: float, y: float, width: float, height: float,
+                 design, fonts) -> None:
+    """A 9x9 grid with the given clues. Drawn, not typed.
+
+    A puzzle set as running text is unreadable - the columns wander because a serif's
+    digits are proportional. The grid is lines and placed digits, so every cell is the
+    same size whatever the font does.
+    """
+    grid = box.get("grid") or []
+    if len(grid) != 9:
+        return y
+    side = min(width, height)
+    cell = side / 9.0
+    x0 = x + (width - side) / 2.0
+    top = y
+
+    c.setStrokeColor(HexColor("#333333"))
+    c.setLineWidth(0.4)
+    for i in range(10):
+        px = x0 + i * cell
+        py = top - i * cell
+        c.line(x0, py, x0 + side, py)
+        c.line(px, top, px, top - side)
+    # the box rules, heavier
+    c.setLineWidth(1.2)
+    for i in (0, 3, 6, 9):
+        px = x0 + i * cell
+        py = top - i * cell
+        c.line(x0, py, x0 + side, py)
+        c.line(px, top, px, top - side)
+
+    c.setFillColor(black)
+    c.setFont(fonts["sans_label"].name, max(6.0, cell * 0.62))
+    for r in range(9):
+        for col in range(9):
+            value = grid[r][col]
+            if not value:
+                continue
+            cx = x0 + col * cell + cell / 2.0
+            cy = top - r * cell - cell / 2.0 - cell * 0.22
+            c.drawCentredString(cx, cy, str(value))
+    return top - side
+
+
 def _draw_empty_page(c, page: dict, design, fonts) -> None:
     """A planned page with nothing on it: the folio, the section, and one honest line."""
     number = int(page.get("page", 1))
@@ -471,6 +542,15 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     # in the font that will draw it first: a character the font has no glyph for is
     # drawn as nothing, and a story printed as white space reads as a design fault
     # rather than as missing type.
+    if box.get("kind") in ("markets", "weather", "onthisday") and box.get("text"):
+        return _draw_table(c, box, x, y, width, body_height, design, fonts)
+
+    if box.get("kind") == "sudoku" and box.get("grid"):
+        # the caller needs the lowest ink on this box, exactly as for a text box: the
+        # row layout measures the page foot from it, and returning None crashed the
+        # whole render on the first edition that carried a puzzle.
+        return _draw_sudoku(c, box, x, y, width, body_height, design, fonts)
+
     text = _printable((box.get("text") or "").strip(), fonts["serif_body"])
     paras = [p.strip() for p in text.split("\n\n") if p.strip()] or (
         [text] if text else [])
