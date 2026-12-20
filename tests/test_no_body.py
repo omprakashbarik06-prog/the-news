@@ -161,4 +161,8 @@ def test_layout_refuses_to_make_a_box_with_no_copy():
 
         report = build_layout(session, edition_date=dt.date(2026, 12, 19))
         assert report.empty_slots, "the slot must be reported as dropped"
-        assert report.boxes == 0, f"{report.boxes} boxes made from a slot with no copy"
+        # the back page carries generated widgets, which are not stories; what must
+        # hold is that the empty SLOT made no box
+        made = [b for page in report.model for b in page["boxes"]
+                if b["story_id"] >= 0]
+        assert not made, f"{len(made)} boxes made from a slot with no copy"

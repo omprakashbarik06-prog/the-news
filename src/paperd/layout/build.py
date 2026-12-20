@@ -124,13 +124,19 @@ def _fit_to_page(copies: list[StoryCopy]) -> list[StoryCopy]:
 
 
 def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
-    """The widgets of the back page, as slots the composer can place."""
-    import datetime as dt
+    """The widgets of the back page, as slots the composer can place.
 
-    from paperd.widgets import build_page
+    The import is INSIDE the guard, not above it. It sat above, and when the widgets
+    package was missing from a build the whole layout stage died with ModuleNotFound -
+    the back page's furniture took the newspaper down, which is the one thing it is
+    never allowed to do.
+    """
+    import datetime as dt
 
     day = edition_date if isinstance(edition_date, dt.date) else dt.date.today()
     try:
+        from paperd.widgets import build_page
+
         page = build_page(day)
     except Exception:
         # the back page must never stop the paper; without it the page prints with

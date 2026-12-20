@@ -14,14 +14,15 @@ def test_the_plan_is_fifteen_pages_in_the_operators_order():
     data = yaml.safe_load((settings.config_dir / "pages.yaml").read_text(encoding="utf-8"))
     pages = data["pages"]
     assert data.get("fixed") is True, "the plan must declare itself fixed"
-    assert len(pages) == 15, f"the plan has {len(pages)} pages"
-    assert [p["page"] for p in pages] == list(range(1, 16))
+    # fifteen news pages plus the back page
+    assert len(pages) == 16, f"the plan has {len(pages)} pages"
+    assert [p["page"] for p in pages] == list(range(1, 17))
 
     # pages 6 and 7 are the local pages of the Bhubaneswar edition: the capital's civic
     # news, then the rest of Odisha
     expected = ["front", "national", "states", "editorial", "opinion", "city", "odisha",
                 "courts", "world", "analysis", "business", "markets", "sport", "sport",
-                "science"]
+                "science", "back"]
     assert [p["section"] for p in pages] == expected
 
 
