@@ -19,6 +19,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from paperd.copydesk.clean import clean_paragraphs
+
+#: Below this, the copy is a headline fragment or feed furniture rather than a
+#: story. A slot that small cannot be set: the box would print its headline and
+#: clip the body to nothing.
+MIN_SETTABLE_WORDS = 25
 from paperd.copydesk.fit import fit as fit_copy
 from paperd.copydesk.structure import structure
 from paperd.copydesk.style import style_paragraphs
@@ -137,6 +142,21 @@ def build(session: Session, *, edition_date: dt.date | None = None,
         # cleaning rules. The article has body text, so it passed the editorial's check,
         # and it still leaves a box with a headline and nothing under it. There is no
         # copy to set: drop the slot so the page re-packs, rather than printing a hole.
+        # A fragment is not a story. Cleaning can reduce a 400-word article to eight
+        # words of feed furniture - "K & K - / - 51 -", "photograph held" - and the
+        # check below only asked whether ANYTHING survived. Eight words became a slot,
+        # the slot was sized to half a column-inch, and the front page printed a
+        # headline with nothing under it: seven of them in a row across the foot.
+        settable_words = len(" ".join(styled.paragraphs).split())
+        if styled.paragraphs and settable_words < MIN_SETTABLE_WORDS:
+            report.empty_slots.append(
+                f"p{slot.page} s{slot.slot}: story {slot.story_id} left {settable_words} "
+                f"words after cleaning - a fragment, not a story")
+            if not dry_run:
+                session.delete(slot)
+                report.slots -= 1
+            continue
+
         if not styled.paragraphs:
             report.empty_slots.append(
                 f"p{slot.page} s{slot.slot}: story {slot.story_id} had nothing settable "

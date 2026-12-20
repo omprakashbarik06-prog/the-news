@@ -22,6 +22,16 @@ NEWSLETTER_CTA = re.compile(
     r"\b(subscribe|sign up|sign-up|join our|share this|leave a comment|"
     r"follow us|support our journalism|become a member)\b", re.IGNORECASE)
 
+#: Lines about the page rather than in the story. They survive paragraph splitting
+#: because they look like prose, and they are what a cleaned-to-nothing body is made of:
+#: "photograph held", "K & K", a bare cut line. The front page printed seven of these as
+#: headlines with no copy under them.
+PAGE_FURNITURE = re.compile(
+    r"^(?:photograph|photo|image|picture)\s+(?:held|not available|unavailable)\s*$"
+    r"|^\s*k\s*&\s*k\b"
+    r"|^\s*-\s*/\s*-\s*\d+\s*-\s*$",
+    re.IGNORECASE)
+
 RELATED = re.compile(
     r"^\s*(also read|read more|related|see also|read:|watch:|explained:)\b", re.IGNORECASE)
 
@@ -132,6 +142,8 @@ def clean_paragraphs(raw: list[str], *, total: int | None = None) -> Cleaned:
                 out.credit = f"- {agency.group(1)}"
             out.note("wire_credit"); continue
 
+        if PAGE_FURNITURE.match(para.strip()):
+            out.note("page_furniture"); continue
         if RELATED.match(para) or _is_link_dense(para):
             out.note("related_links"); continue
 
