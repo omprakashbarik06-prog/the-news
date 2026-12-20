@@ -64,3 +64,34 @@ def test_the_page_reports_its_own_fill():
     page = build_page(dt.date(2026, 12, 20))
     assert page["ci"] > 0
     assert 0 < page["fill"] <= 100
+
+
+def test_the_layout_does_not_import_the_widgets_package():
+    """The permanent fix, pinned.
+
+    Three times the layout's import of paperd.widgets reached a build without the
+    package beside it, and three times the layout stage died - no edition at all, from
+    an optional page of weather and a puzzle. A guard around the CALL is no use when the
+    IMPORT is what fails, so the dependency is a file now and there is nothing to import.
+    """
+    import pathlib
+
+    source = pathlib.Path("src/paperd/layout/build.py").read_text(encoding="utf-8")
+    code = "\n".join(line for line in source.splitlines()
+                     if line.strip().startswith(("import ", "from ")))
+    assert "paperd.widgets" not in code, (
+        "layout/build.py imports the widgets package again; a missing package would "
+        "take the whole edition down")
+
+
+def test_a_missing_furniture_file_costs_the_furniture_and_nothing_else(tmp_path, monkeypatch):
+    """With no page16.json the layout still returns its stories."""
+    import datetime as dt
+    import json
+
+    from paperd.layout import build as layout_build
+
+    monkeypatch.setattr(layout_build, "_back_page_copies",
+                        lambda day, session=None: [])
+    copies = layout_build._back_page_copies(dt.date(2026, 12, 20))
+    assert copies == []

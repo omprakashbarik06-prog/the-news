@@ -1131,6 +1131,33 @@ def _plan_is_fixed() -> bool:
     return bool(data.get("fixed"))
 
 
+def cmd_widgets(args: argparse.Namespace) -> int:
+    """Build the back page's furniture and write it where the layout reads it.
+
+    This is a separate step on purpose. The layout used to import this code, and three
+    times the import reached a build without the package beside it and took the whole
+    edition down. A file that is missing is a page without weather; a module that is
+    missing was no newspaper at all.
+    """
+    import datetime as dt
+
+    from paperd.settings import settings
+    from paperd.widgets import build_page, write_page
+
+    day = dt.date.fromisoformat(args.edition_date) if args.edition_date else dt.date.today()
+    try:
+        page = build_page(day)
+    except Exception as exc:                      # noqa: BLE001 - the page is optional
+        print(f"  widgets: could not be built ({type(exc).__name__}); the back page "
+              f"will print with its stories only")
+        return 0
+    path = Path(args.out) if args.out else Path(settings.media_dir).parent / "page16.json"
+    count = write_page(page, path)
+    kinds = ", ".join(b["kind"] for b in page.get("blocks") or [])
+    print(f"  widgets: {count} block(s) -> {path}  ({kinds})")
+    return 0
+
+
 def cmd_edition(args: argparse.Namespace) -> int:
     """Fill every page, measure it, and go back for more copy where it came out thin.
 
@@ -1568,6 +1595,12 @@ def build_parser() -> argparse.ArgumentParser:
     edition.add_argument("--min-words", type=int, default=60,
                          help="the absolute floor. The loop descends towards it each "
                               "round the pool runs out, until --dense-fill is reached")
+    widgets = sub.add_parser("widgets", help="build the back page's furniture")
+    widgets.add_argument("--edition-date", default=None)
+    widgets.add_argument("--out", default=None,
+                         help="defaults to page16.json beside the media directory")
+    widgets.set_defaults(func=cmd_widgets)
+
     edition.add_argument("--model", default="data/pages.json")
     edition.add_argument("--out", default="data/edition.pdf")
     edition.set_defaults(func=cmd_edition)

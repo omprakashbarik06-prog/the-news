@@ -124,24 +124,36 @@ def _fit_to_page(copies: list[StoryCopy]) -> list[StoryCopy]:
 
 
 def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
-    """The widgets of the back page, as slots the composer can place.
+    """The back page's furniture, read from a file - never imported.
 
-    The import is INSIDE the guard, not above it. It sat above, and when the widgets
-    package was missing from a build the whole layout stage died with ModuleNotFound -
-    the back page's furniture took the newspaper down, which is the one thing it is
-    never allowed to do.
+    This used to do ``from paperd.widgets import build_page``. Three times that import
+    reached a build without the package beside it, and three times the whole LAYOUT
+    stage died: no edition at all, from an optional page of weather and a puzzle. A
+    guard around the call does not help when the import itself is what fails.
+
+    So the dependency is a FILE now. ``paperd widgets`` writes ``data/page16.json``
+    before the layout runs; the layout reads it if it is there and carries on if it is
+    not. A missing file is one caught OSError. There is nothing left to import.
     """
     import datetime as dt
+    import json
+    from pathlib import Path
+
+    from paperd.settings import settings
 
     day = edition_date if isinstance(edition_date, dt.date) else dt.date.today()
+    # next to the media the rest of the run uses, so one directory holds the edition
+    path = Path(settings.media_dir).parent / "page16.json"
     try:
-        from paperd.widgets import build_page
-
-        page = build_page(day)
+        page = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
-        # the back page must never stop the paper; without it the page prints with
-        # whatever stories it has and the fill measure says so
+        # no widgets were built for this run: the page prints with its stories and the
+        # fill measure reports the difference
         return []
+    if str(page.get("edition") or "") not in ("", day.isoformat()):
+        # a stale file from a previous edition is worse than none
+        return []
+
     out: list[StoryCopy] = []
     for i, block in enumerate(page.get("blocks") or []):
         out.append(StoryCopy(
@@ -157,6 +169,7 @@ def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
             grid=(block.get("extra") or {}).get("puzzle") or [],
         ))
     return out
+
 
 
 def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutReport:
