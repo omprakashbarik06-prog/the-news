@@ -72,11 +72,10 @@ class _HostPacer:
         self._last: dict[str, float] = {}
 
     async def wait(self, host: str, delay: float | None = None) -> None:
-        # Belt and braces: the robots module already refuses a host that asks for more
-        # than a minute, but no single number from a remote server may put the run to
-        # sleep for longer than that.
+        # No ceiling. A host that asks for an hour between requests gets an hour; the
+        # operator's instruction is that a source may take as long as it asks for. The
+        # run's own timeout is what bounds the morning, not this number.
         effective = self._delay if delay is None else max(self._delay, delay)
-        effective = min(effective, 60.0)
         if effective <= 0:
             return
         lock = self._locks.setdefault(host, asyncio.Lock())

@@ -1,45 +1,75 @@
-"""A Crawl-delay must never put the run to sleep for an hour."""
+"""A publisher may ask for any spacing it likes, and this pipeline takes it.
+
+There is no ceiling. A host that asks for an hour between requests is waited on for an
+hour. That is the operator's instruction, and it is the polite reading of robots.txt:
+the alternative - skipping the host - is faster and is not what was asked for.
+
+The cost is real and is recorded here so it is not rediscovered the hard way: one host
+asking for 3600 s once stalled a whole ingest from 13:22 to 14:21, 59 minutes with
+nothing written in the log. The pipeline looked hung and was not. The workflow's timeout
+is 90 minutes because of it, and the delay is now logged when it is a long one so a
+sleeping run and a hung one can be told apart.
+"""
+
+from __future__ import annotations
+
 import asyncio
-import sys
-sys.path.insert(0, "src")
+import tempfile
 
 from paperd.ingest.fetch import _HostPacer
-from paperd.ingest.robots import MAX_CRAWL_DELAY
+from paperd.ingest.robots import RobotsCache
 
 
-def test_max_crawl_delay_is_a_minute():
-    assert MAX_CRAWL_DELAY == 60.0
+class _Resp:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.status = 200
 
 
-def test_the_pacer_clamps_an_absurd_delay():
-    """Even if a delay gets through, the pacer may not sleep an hour."""
-    pacer = _HostPacer(0.0)
+class _Fetcher:
+    def __init__(self, text: str) -> None:
+        self._text = text
 
+    async def get(self, url: str, **kw) -> _Resp:
+        return _Resp(self._text)
+
+
+def _allow(robots: str):
     async def go():
-        # an hour-long delay must return promptly, not sleep
+        with tempfile.TemporaryDirectory() as cache:
+            return await RobotsCache(cache, "Bot/1").allow(
+                _Fetcher(robots), "https://example.invalid/x")
+    return asyncio.run(go())
+
+
+def test_a_long_crawl_delay_is_honoured_not_refused():
+    """An hour is an hour. The host is not skipped for asking."""
+    allowed, delay = _allow("User-agent: *\nCrawl-delay: 3600\n")
+    assert allowed is True, "the host must not be skipped for asking for a long delay"
+    assert delay == 3600.0
+
+
+def test_a_short_crawl_delay_is_passed_through():
+    allowed, delay = _allow("User-agent: *\nCrawl-delay: 5\n")
+    assert allowed is True
+    assert delay == 5.0
+
+
+def test_no_crawl_delay_means_none():
+    allowed, delay = _allow("User-agent: *\nAllow: /\n")
+    assert allowed is True
+    assert delay is None
+
+
+def test_the_pacer_waits_the_whole_delay_it_is_given():
+    """Nothing clamps it. A one-second delay waits about a second; that is the proof."""
+    async def go():
+        pacer = _HostPacer(0.0)
         loop = asyncio.get_running_loop()
         start = loop.time()
-        await pacer.wait("example.com", delay=3600.0)
+        await pacer.wait("h.example", delay=1.0)      # first call: no wait
+        await pacer.wait("h.example", delay=1.0)      # second call: waits ~1 s
         return loop.time() - start
 
     elapsed = asyncio.run(go())
-    assert elapsed < 2.0, f"the pacer slept {elapsed:.0f}s on a 3600s delay"
-
-
-def test_a_host_asking_for_an_hour_is_skipped():
-    """The robots module refuses it rather than pretending to honour it."""
-    from paperd.ingest.robots import RobotsCache
-
-    class FakeFetcher:
-        async def get(self, url, **kw):
-            class R:
-                text = "User-agent: *\nCrawl-delay: 3600\n"
-                status = 200
-            return R()
-
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        cache = RobotsCache(tmp, "TheNewsBot/0.1")
-        allowed, delay = asyncio.run(cache.allow(FakeFetcher(), "https://slow.example/a"))
-        assert allowed is False, "a host asking for an hour must be skipped"
-        assert delay is None
+    assert 0.9 <= elapsed < 3.0, f"waited {elapsed:.2f}s for a 1 s delay"

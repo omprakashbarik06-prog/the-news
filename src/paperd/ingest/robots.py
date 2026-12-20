@@ -23,12 +23,11 @@ log = logging.getLogger(__name__)
 
 TTL = dt.timedelta(hours=24)
 
-#: The longest Crawl-delay we will honour. A publisher is entitled to ask for any
-#: spacing it likes, and some ask for an hour or a day - but a run that sleeps for one
-#: host's hour never finishes, and the 06:00 paper is the whole point. Above this, the
-#: host is skipped for the run and named in the log, which is both politer and more
-#: honest than pretending to respect it by sleeping through the morning.
-MAX_CRAWL_DELAY = 60.0
+#: A publisher may ask for any spacing it likes and this pipeline takes it, however
+#: long: the operator's instruction is that a source may take the time it asks for.
+#: There is no ceiling. A host that asks for an hour will be waited on for an hour,
+#: which is why the workflow's timeout is 90 minutes rather than 30 - measured, one
+#: such host once stalled a run from 13:22 to 14:21 with nothing logged in between.
 EMPTY_ROBOTS = "User-agent: *\nAllow: /\n"
 
 
@@ -52,15 +51,11 @@ class RobotsCache:
         delay = parser.crawl_delay(self.user_agent)
         if not allowed:
             log.info("robots.txt disallows %s", url)
-        if delay and float(delay) > MAX_CRAWL_DELAY:
-            # measured on a real run: one host's Crawl-delay stalled the whole ingest
-            # for 59 minutes, between 13:22 and 14:21 in the log, with nothing written
-            # in between. The pipeline looked hung and was not.
-            log.info(
-                "robots.txt asks for %.0fs between requests to %s - over the %.0fs "
-                "limit, so this host is skipped for this run", float(delay), host,
-                MAX_CRAWL_DELAY)
-            return False, None
+        if delay and float(delay) >= 60.0:
+            # honoured, not refused - but said out loud, because a long delay is
+            # indistinguishable from a hang in the log and that cost an hour once.
+            log.info("robots.txt asks for %.0fs between requests to %s - honoured",
+                     float(delay), host)
         return allowed, float(delay) if delay else None
 
     async def _parser(self, fetcher, host: str) -> RobotFileParser | None:
