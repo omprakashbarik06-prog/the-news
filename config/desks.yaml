@@ -1,20 +1,5 @@
-# The News - section taxonomy.
-#
-# Used by the ingest stage to tag every story with the page an editor would
-# most likely put it on, so the editorial stage can work section by section.
-#
-# How scoring works (paperd/taxonomy.py):
-#   score = (title keyword hits x 3) + (summary hits x 1.5) + (body hits x 1)
-#           x priority, then + 6 if the feed's own section maps to this one.
-# `priority` lets a narrow, high-value page (odisha, fact_check, northeast) win
-# over a broad one (national) when both match.
-#
-# `source_section_map` translates a feed's own path/label into a canonical
-# section, e.g. The Hindu's "sci-tech" feed is our "technology".
-
 version: 1
 default_section: national
-
 source_section_map:
   news/national: national
   news/states: states
@@ -25,548 +10,578 @@ source_section_map:
   edit: editorial
   factcheck: fact_check
   longreads: long_read
-
 sections:
   front:
     label: Page 1
     priority: 0.0
     keywords: []
-
   national:
     label: National
     priority: 1.0
     keywords:
-      - parliament
-      - lok sabha
-      - rajya sabha
-      - government
-      - ministry
-      - supreme court
-      - high court
-      - election commission
-      - cabinet
-      - prime minister
-      - home ministry
-      - governor
-      - chief minister
-      - policy
-      - bill
-      - ordinance
-
-  delhi:
-    label: Delhi
-    # the edition city. A New Delhi paper that scores Odisha as home news prints a
-    # masthead over a city it does not cover; the desk and the folio must name the
-    # same place.
-    priority: 1.5
+    - parliament
+    - lok sabha
+    - rajya sabha
+    - government
+    - ministry
+    - supreme court
+    - high court
+    - election commission
+    - cabinet
+    - prime minister
+    - home ministry
+    - governor
+    - chief minister
+    - policy
+    - bill
+    - ordinance
+  city:
+    label: City
+    # Civic news, as distinct from Delhi politics (the delhi desk) and state politics
+    # (the states desk). Without this desk no article was ever classified as city, so
+    # the two city pages in the plan had nothing to print.
+    priority: 1.35
     keywords:
-      - delhi
-      - new delhi
-      - ndmc
+      - municipal
       - mcd
-      - yamuna
-      - dwarka
-      - rohini
-      - saket
-      - chandni chowk
-      - connaught place
-      - jantar mantar
-      - red fort
-      - lieutenant governor
-      - chief minister of delhi
+      - ndmc
+      - civic body
+      - mayor
+      - ward
+      - metro
+      - dmrc
+      - traffic police
+      - pothole
+      - water supply
+      - power cut
+      - sewage
+      - drainage
+      - garbage
+      - sanitation
+      - road widening
+      - flyover
+      - encroachment
+      - building collapse
+      - fire brigade
+      - rwa
+      - residents welfare
 
-  odisha:
-    label: Odisha
-    priority: 1.5
+  courts:
+    label: Courts
+    priority: 1.4
     keywords:
-      - odisha
-      - bhubaneswar
-      - cuttack
-      - puri
-      - rourkela
-      - sambalpur
-      - berhampur
-      - balasore
-      - bhadrak
-      - koraput
-      - kalahandi
-      - mayurbhanj
-      - keonjhar
-      - sundargarh
-      - ganjam
-      - khordha
-      - angul
-      - dhenkanal
-      - jajpur
-      - kendrapara
-      - nabarangapur
-      - rayagada
-      - malkangiri
-      - nayagarh
-      - boudh
-      - subarnapur
-      - deogarh
-      - jharsuguda
-      - bargarh
-      - nuapada
-      - jagannath
-      - srimandir
-      - ratna bhandar
-      - biju janata dal
-      - biju patnaik
-      - naveen patnaik
-      - mohan majhi
-      - odisha assembly
-
-  states:
-    label: States
-    priority: 1.0
-    keywords:
-      - kerala
-      - tamil nadu
-      - karnataka
-      - andhra pradesh
-      - telangana
-      - west bengal
-      - maharashtra
-      - gujarat
-      - rajasthan
-      - madhya pradesh
-      - uttar pradesh
-      - bihar
-      - jharkhand
-      - chhattisgarh
-      - punjab
-      - haryana
-      - goa
-      - himachal
-      - uttarakhand
-      - jammu
-      - kashmir
-      - ladakh
-      - puducherry
-      - state government
-
-  northeast:
-    label: North-East
-    priority: 1.2
-    keywords:
-      - north-east
-      - northeast
-      - assam
-      - manipur
-      - mizoram
-      - nagaland
-      - tripura
-      - meghalaya
-      - sikkim
-      - arunachal
-      - imphal
-      - guwahati
-      - shillong
-      - kohima
-      - agartala
-      - aizawl
-      - itanagar
-      - gangtok
-      - bodo
-      - afspa
-
-  business:
-    label: Business
-    priority: 1.0
-    keywords:
-      - economy
-      - gdp
-      - inflation
-      - rbi
-      - reserve bank
-      - sebi
-      - gst
-      - budget
-      - fiscal
-      - trade deficit
-      - exports
-      - imports
-      - rupee
-      - bank
-      - lending
-      - startup
-      - funding
-      - ipo
-      - merger
-      - acquisition
-      - corporate
-      - revenue
-      - profit
-      - quarterly results
-      - msme
-      - employment
-
+    - supreme court
+    - high court
+    - district court
+    - tribunal
+    - judgment
+    - verdict
+    - bench
+    - petition
+    - public interest litigation
+    - pil
+    - nclt
+    - ngt
+    - cbi
+    - enforcement directorate
+    - chargesheet
+    - bail
   markets:
     label: Markets
     priority: 1.1
     keywords:
-      - sensex
-      - nifty
-      - bse
-      - nse
-      - stock market
-      - stocks
-      - shares
-      - rally
-      - fii
-      - dii
-      - mutual fund
-      - bond yield
-      - gold price
-      - crude
-      - derivatives
-      - market cap
-
+    - sensex
+    - nifty
+    - bse
+    - nse
+    - stock market
+    - stocks
+    - shares
+    - rally
+    - fii
+    - dii
+    - mutual fund
+    - bond yield
+    - gold price
+    - crude
+    - derivatives
+    - market cap
+  analysis:
+    label: Analysis
+    priority: 1.2
+    keywords:
+    - analysis
+    - explainer
+    - in depth
+    - long read
+    - what it means
+    - why it matters
+    - think tank
+    - report says
+    - study finds
+  delhi:
+    label: Delhi
+    priority: 1.5
+    keywords:
+    - delhi
+    - new delhi
+    - ndmc
+    - mcd
+    - yamuna
+    - dwarka
+    - rohini
+    - saket
+    - chandni chowk
+    - connaught place
+    - jantar mantar
+    - red fort
+    - lieutenant governor
+    - chief minister of delhi
+  odisha:
+    label: Odisha
+    priority: 1.5
+    keywords:
+    - odisha
+    - bhubaneswar
+    - cuttack
+    - puri
+    - rourkela
+    - sambalpur
+    - berhampur
+    - balasore
+    - bhadrak
+    - koraput
+    - kalahandi
+    - mayurbhanj
+    - keonjhar
+    - sundargarh
+    - ganjam
+    - khordha
+    - angul
+    - dhenkanal
+    - jajpur
+    - kendrapara
+    - nabarangapur
+    - rayagada
+    - malkangiri
+    - nayagarh
+    - boudh
+    - subarnapur
+    - deogarh
+    - jharsuguda
+    - bargarh
+    - nuapada
+    - jagannath
+    - srimandir
+    - ratna bhandar
+    - biju janata dal
+    - biju patnaik
+    - naveen patnaik
+    - mohan majhi
+    - odisha assembly
+  states:
+    label: States
+    priority: 1.0
+    keywords:
+    - kerala
+    - tamil nadu
+    - karnataka
+    - andhra pradesh
+    - telangana
+    - west bengal
+    - maharashtra
+    - gujarat
+    - rajasthan
+    - madhya pradesh
+    - uttar pradesh
+    - bihar
+    - jharkhand
+    - chhattisgarh
+    - punjab
+    - haryana
+    - goa
+    - himachal
+    - uttarakhand
+    - jammu
+    - kashmir
+    - ladakh
+    - puducherry
+    - state government
+  northeast:
+    label: North-East
+    priority: 1.2
+    keywords:
+    - north-east
+    - northeast
+    - assam
+    - manipur
+    - mizoram
+    - nagaland
+    - tripura
+    - meghalaya
+    - sikkim
+    - arunachal
+    - imphal
+    - guwahati
+    - shillong
+    - kohima
+    - agartala
+    - aizawl
+    - itanagar
+    - gangtok
+    - bodo
+    - afspa
+  business:
+    label: Business
+    priority: 1.0
+    keywords:
+    - economy
+    - gdp
+    - inflation
+    - rbi
+    - reserve bank
+    - sebi
+    - gst
+    - budget
+    - fiscal
+    - trade deficit
+    - exports
+    - imports
+    - rupee
+    - bank
+    - lending
+    - startup
+    - funding
+    - ipo
+    - merger
+    - acquisition
+    - corporate
+    - revenue
+    - profit
+    - quarterly results
+    - msme
+    - employment
   technology:
     label: Technology
     priority: 1.1
     keywords:
-      - technology
-      - artificial intelligence
-      - semiconductor
-      - chip
-      - smartphone
-      - telecom
-      - 5g
-      - internet
-      - cyber
-      - hacking
-      - data breach
-      - satellite
-      - infosys
-      - tcs
-      - wipro
-      - google
-      - meta
-      - openai
-      - nvidia
-      - apple
-      - microsoft
-      - platform
-      - digital
-
+    - technology
+    - artificial intelligence
+    - semiconductor
+    - chip
+    - smartphone
+    - telecom
+    - 5g
+    - internet
+    - cyber
+    - hacking
+    - data breach
+    - satellite
+    - infosys
+    - tcs
+    - wipro
+    - google
+    - meta
+    - openai
+    - nvidia
+    - apple
+    - microsoft
+    - platform
+    - digital
   science:
     label: Science
     priority: 1.0
     keywords:
-      - isro
-      - space
-      - satellite launch
-      - research
-      - study
-      - scientists
-      - nasa
-      - climate
-      - vaccine
-      - genome
-      - physics
-      - chemistry
-      - biology
-      - discovery
-      - astronomy
-      - biodiversity
-      - wildlife
-
+    - isro
+    - space
+    - satellite launch
+    - research
+    - study
+    - scientists
+    - nasa
+    - climate
+    - vaccine
+    - genome
+    - physics
+    - chemistry
+    - biology
+    - discovery
+    - astronomy
+    - biodiversity
+    - wildlife
   health:
     label: Health
     priority: 1.1
     keywords:
-      - health
-      - hospital
-      - disease
-      - outbreak
-      - dengue
-      - malaria
-      - covid
-      - vaccination
-      - doctor
-      - medical
-      - icmr
-      - who
-      - nutrition
-      - mental health
-      - ayushman
-
+    - health
+    - hospital
+    - disease
+    - outbreak
+    - dengue
+    - malaria
+    - covid
+    - vaccination
+    - doctor
+    - medical
+    - icmr
+    - who
+    - nutrition
+    - mental health
+    - ayushman
   education:
     label: Education
     priority: 1.0
     keywords:
-      - education
-      - school
-      - college
-      - university
-      - exam
-      - neet
-      - jee
-      - upsc
-      - cbse
-      - icse
-      - admission
-      - students
-      - teacher
-      - ugc
-      - aicte
-      - scholarship
-
+    - education
+    - school
+    - college
+    - university
+    - exam
+    - neet
+    - jee
+    - upsc
+    - cbse
+    - icse
+    - admission
+    - students
+    - teacher
+    - ugc
+    - aicte
+    - scholarship
   world:
     label: World
     priority: 1.0
     keywords:
-      - united states
-      - china
-      - pakistan
-      - bangladesh
-      - sri lanka
-      - nepal
-      - russia
-      - ukraine
-      - israel
-      - gaza
-      - iran
-      - european union
-      - united nations
-      - foreign minister
-      - bilateral
-      - treaty
-      - sanctions
-      - nato
-      - g20
-      - brics
-      - visa
-      - immigration
-      - tariff
-
+    - united states
+    - china
+    - pakistan
+    - bangladesh
+    - sri lanka
+    - nepal
+    - russia
+    - ukraine
+    - israel
+    - gaza
+    - iran
+    - european union
+    - united nations
+    - foreign minister
+    - bilateral
+    - treaty
+    - sanctions
+    - nato
+    - g20
+    - brics
+    - visa
+    - immigration
+    - tariff
   opinion:
     label: Opinion
     priority: 1.1
     keywords:
-      - opinion
-      - comment
-      - column
-      - analysis
-      - perspective
-      - op-ed
-      - argument
-
+    - opinion
+    - comment
+    - column
+    - analysis
+    - perspective
+    - op-ed
+    - argument
   editorial:
     label: Editorial
     priority: 1.2
     keywords:
-      - editorial
-      - our view
-      - the hindu says
-      - leader
-      - edit page
-
+    - editorial
+    - our view
+    - the hindu says
+    - leader
+    - edit page
   sport:
     label: Sport
     priority: 1.0
     keywords:
-      - cricket
-      - test match
-      - odi
-      - t20
-      - ipl
-      - bcci
-      - icc
-      - hockey
-      - football
-      - olympics
-      - asian games
-      - badminton
-      - tennis
-      - kabaddi
-      - athletics
-      - chess
-      - tournament
-      - medal
-      - world cup
-
+    - cricket
+    - test match
+    - odi
+    - t20
+    - ipl
+    - bcci
+    - icc
+    - hockey
+    - football
+    - olympics
+    - asian games
+    - badminton
+    - tennis
+    - kabaddi
+    - athletics
+    - chess
+    - tournament
+    - medal
+    - world cup
   culture:
     label: Culture
     priority: 1.0
     keywords:
-      - film
-      - cinema
-      - bollywood
-      - music
-      - art
-      - book
-      - novel
-      - theatre
-      - festival
-      - dance
-      - artist
-      - review
-      - ott
-      - documentary
-      - heritage
-      - museum
-
+    - film
+    - cinema
+    - bollywood
+    - music
+    - art
+    - book
+    - novel
+    - theatre
+    - festival
+    - dance
+    - artist
+    - review
+    - ott
+    - documentary
+    - heritage
+    - museum
   fact_check:
     label: Fact Check
     priority: 1.4
     keywords:
-      - fact check
-      - fact-check
-      - misinformation
-      - fake news
-      - viral claim
-      - misleading
-      - debunked
-      - hoax
-      - false claim
-
+    - fact check
+    - fact-check
+    - misinformation
+    - fake news
+    - viral claim
+    - misleading
+    - debunked
+    - hoax
+    - false claim
   data:
     label: Data
     priority: 1.1
     keywords:
-      - data
-      - survey
-      - census
-      - nfhs
-      - statistics
-      - index
-      - dataset
-      - chart
-      - report finds
-
+    - data
+    - survey
+    - census
+    - nfhs
+    - statistics
+    - index
+    - dataset
+    - chart
+    - report finds
   parliament:
     label: Parliament
     priority: 1.2
     keywords:
-      - parliament
-      - lok sabha
-      - rajya sabha
-      - question hour
-      - zero hour
-      - standing committee
-      - bill passed
-      - legislation
-      - session
-
+    - parliament
+    - lok sabha
+    - rajya sabha
+    - question hour
+    - zero hour
+    - standing committee
+    - bill passed
+    - legislation
+    - session
   long_read:
     label: Long Read
     priority: 1.1
     keywords:
-      - long read
-      - investigation
-      - ground report
-      - feature
-      - profile
-      - explainer
-      - deep dive
-      - photo essay
-
+    - long read
+    - investigation
+    - ground report
+    - feature
+    - profile
+    - explainer
+    - deep dive
+    - photo essay
 topics:
   elections:
-    - election
-    - poll
-    - voting
-    - ballot
-    - by-election
-    - campaign
-    - voter
+  - election
+  - poll
+  - voting
+  - ballot
+  - by-election
+  - campaign
+  - voter
   judiciary:
-    - court
-    - judge
-    - verdict
-    - hearing
-    - petition
-    - cbi
-    - probe
+  - court
+  - judge
+  - verdict
+  - hearing
+  - petition
+  - cbi
+  - probe
   monsoon:
-    - monsoon
-    - rainfall
-    - flood
-    - cyclone
-    - drought
-    - heatwave
+  - monsoon
+  - rainfall
+  - flood
+  - cyclone
+  - drought
+  - heatwave
   energy:
-    - power
-    - electricity
-    - coal
-    - solar
-    - renewable
-    - oil
-    - gas
-    - fuel
+  - power
+  - electricity
+  - coal
+  - solar
+  - renewable
+  - oil
+  - gas
+  - fuel
   agriculture:
-    - farmer
-    - crop
-    - paddy
-    - procurement
-    - mandi
-    - msp
-    - fertiliser
+  - farmer
+  - crop
+  - paddy
+  - procurement
+  - mandi
+  - msp
+  - fertiliser
   cricket:
-    - cricket
-    - bcci
-    - ipl
-    - test
-    - odi
-    - t20
+  - cricket
+  - bcci
+  - ipl
+  - test
+  - odi
+  - t20
   isro:
-    - isro
-    - gaganyaan
-    - pslv
-    - gslv
-    - chandrayaan
+  - isro
+  - gaganyaan
+  - pslv
+  - gslv
+  - chandrayaan
   rbi:
-    - rbi
-    - repo rate
-    - monetary policy
-    - reserve bank
+  - rbi
+  - repo rate
+  - monetary policy
+  - reserve bank
   ai:
-    - artificial intelligence
-    - machine learning
-    - llm
-    - chatbot
+  - artificial intelligence
+  - machine learning
+  - llm
+  - chatbot
   budget:
-    - budget
-    - fiscal deficit
-    - finance ministry
-
-# ---------------------------------------------------------------- editorial
-# Stage 5 policy, as numbers. Spec 7.2: these weights ARE the editorial policy of
-# the paper, so they live here and not in code.
+  - budget
+  - fiscal deficit
+  - finance ministry
 editorial:
   weights:
-    authority: 0.30
-    recency: 0.20
+    authority: 0.3
+    recency: 0.2
     prominence: 0.15
     locale: 0.15
-    novelty: 0.10
-    desk_fit: 0.10
-  # exp(-age/tau): news decays in hours, a feature or an op-ed keeps for days
+    novelty: 0.1
+    desk_fit: 0.1
   tau_hours:
     news: 8
     features: 48
     opinion: 48
     editorial: 48
-  # spec 7.2: 1.0 India national, 0.9 home state, 0.7 world, 0.5 foreign-domestic
   locale:
     home_state: delhi
     national: 1.0
     home_state_score: 0.9
     world: 0.7
     foreign_domestic: 0.5
-  # spec 7.2: subtractive and separate from the weights, so an exception stays
-  # visible in score_parts when a placement is audited
   penalties:
     short_body: 0.15
     short_body_words: 400
-    press_release: 0.30
+    press_release: 0.3
     opinion_headline_in_news: 0.25
-    paywalled_full_text: 0.50
-  # spec 7.5: constraints, not weights - a high score cannot trade these away
+    paywalled_full_text: 0.5
   front_page:
     max_above_fold: 3
     min_distinct_desks: 3
@@ -574,10 +589,16 @@ editorial:
     fresh_within_hours: 6
     max_per_source_per_page: 2
   desk_caps:
-    national: 10
-    world: 8
-    business: 8
-    sport: 8
-    opinion: 5
-    city: 9
-    states: 9
+    national: 22
+    world: 18
+    business: 16
+    sport: 16
+    opinion: 12
+    editorial: 6
+    city: 16
+    states: 16
+    courts: 10
+    markets: 12
+    analysis: 10
+    science: 12
+    technology: 12

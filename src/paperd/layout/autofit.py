@@ -78,7 +78,7 @@ def _carries_story(page: dict, box: dict) -> bool:
     return any(other.get("story_id") == story for other in (page.get("boxes") or []))
 
 
-def finalise_pages(pages: list[dict], design) -> dict:
+def finalise_pages(pages: list[dict], design, *, fixed: bool = False) -> dict:
     """The last thing done to the model, whatever moved boxes before it.
 
     Two invariants belong here rather than in each pass, because autofit runs AFTER
@@ -160,14 +160,18 @@ def finalise_pages(pages: list[dict], design) -> dict:
             ahead = [n for n, _ in chunks if n > number]
             box["continues_to"] = min(ahead) if ahead else None
 
-    # 3. a page with nothing on it is a blank sheet in the middle of the paper
-    kept = [pg for pg in pages if pg.get("boxes")]
-    if len(kept) != len(pages):
-        stats["renumbered"] = len(pages) - len(kept)
-        for number, page in enumerate(kept, 1):
-            page["page"] = number
-            page["folio"] = design.folio(page.get("section") or "front", number)
-        pages[:] = kept
+    # 3. a page with nothing on it is a blank sheet in the middle of the paper - but
+    # only when the paper is free to reshape itself. A FIXED paper is a plan: page 8
+    # is the Courts page whether the courts filed copy or not, and deleting it would
+    # renumber everything after it and print a 10-page paper where 15 were promised.
+    if not fixed:
+        kept = [pg for pg in pages if pg.get("boxes")]
+        if len(kept) != len(pages):
+            stats["renumbered"] = len(pages) - len(kept)
+            for number, page in enumerate(kept, 1):
+                page["page"] = number
+                page["folio"] = design.folio(page.get("section") or "front", number)
+            pages[:] = kept
 
     return stats
 
@@ -355,7 +359,7 @@ def autofit(model: dict, design, *, passes: int = 4) -> AutofitReport:
                 f"pull - the page needs more copy from the reservoir")
 
     # the model is finished: nothing may touch it after this
-    stats = finalise_pages(pages, design)
+    stats = finalise_pages(pages, design, fixed=bool(model.get("fixed_pages")))
     if stats["moved"]:
         report.pulled += stats["moved"]
         report.unactionable.append(

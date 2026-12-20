@@ -1,93 +1,302 @@
-# The page budget for one edition - the contract between the allocator and the
-# composer. Spec Appendix B. Change it here, never in code.
-#
-# net_ci  : net body copy in column inches, headlines and visuals excluded
-# items   : how many stories the page carries
-# slots   : the column inches each slot offers, summing to net_ci. The first slot
-#           is the page lead and is deliberately larger.
-# words   : net body copy at 35 words per column inch, for the copy desk's target
-#
-# desks   : which desk may fill this page. "any" means the page takes whatever
-#           ranks highest, which is the front page's job.
-
-# Derived, not inherited: 1.19 in measure at 9.5/11.5 holds about 2.3 words a line,
-# and an inch of column is 6.26 lines, so ~14 words. Spec Appendix B's 35 assumes its
-# own 1.83 in column; using it here made every box overrun by 2.5x.
-words_per_column_inch: 23
-
-# Slot sizing. A real paper sizes the slot to the story: a lead gets 18 to 26
-# inches, a brief 4. The fixed "slots:" list below is the template's default
-# shape; with sizing.mode = story the allocator gives each story the space its
-# own length needs, within these bounds, and drops the lowest-scoring story
-# rather than trimming the ones it prints.
-sizing:
-  mode: story          # story | fixed
-  min_ci: 4
-  max_ci: 26
-  lead_ci: 30          # the page lead may exceed max_ci by this much, never more
-
+version: 1
+fixed: true
 pages:
-  - page: 1
-    name: Front
-    section: front
-    desks: ["any"]
-    net_ci: 90
-    items: 9
-    slots: [27, 14, 14, 12, 12, 12, 6, 5, 5]
-    visual: lead photo, index strip
-  - page: 2
-    name: Nation
-    section: national
-    desks: ["national", "politics", "parliament"]
-    net_ci: 142
-    items: 11
-    slots: [30, 16, 16, 16, 16, 16, 15, 15, 6, 5, 5]
-    visual: one photo
-  - page: 3
-    name: States
-    section: states
-    desks: ["states", "city", "odisha", "northeast"]
-    net_ci: 142
-    items: 12
-    slots: [26, 15, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
-    visual: one map
-  - page: 4
-    name: World
-    section: world
-    desks: ["world", "international"]
-    net_ci: 135
-    items: 11
-    slots: [27, 16, 16, 16, 16, 15, 14, 14, 6, 5, 5]
-    visual: one photo, brief stack
-  - page: 5
-    name: Business
-    section: business
-    desks: ["business", "markets", "economy", "data"]
-    net_ci: 128
-    items: 11
-    slots: [26, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
-    visual: one chart
-  - page: 6
-    name: Sport
-    section: sport
-    desks: ["sport"]
-    net_ci: 128
-    items: 11
-    slots: [26, 15, 15, 15, 15, 15, 14, 14, 6, 5, 5]
-    visual: two photos
-  - page: 7
-    name: Editorial & Opinion
-    section: editorial
-    desks: ["opinion", "editorial", "features", "culture"]
-    net_ci: 120
-    items: 8
-    slots: [36, 21, 21, 21, 21, 6, 5, 5]
-    visual: editorial cartoon
-  - page: 8
-    name: Science & Technology
-    section: technology
-    desks: ["technology", "science", "health", "education"]
-    net_ci: 128
-    items: 12
-    slots: [22, 14, 14, 14, 14, 14, 14, 12, 12, 6, 5, 5]
-    visual: one photo
+- page: 1
+  name: Front
+  section: front
+  desks:
+  - any
+  net_ci: 90
+  items: 9
+  slots:
+  - 27
+  - 14
+  - 14
+  - 12
+  - 12
+  - 12
+  - 6
+  - 5
+  - 5
+  visual: lead photo, index strip
+- page: 2
+  name: Nation
+  section: national
+  desks:
+  - national
+  net_ci: 142
+  items: 11
+  slots:
+  - 30
+  - 16
+  - 16
+  - 16
+  - 16
+  - 16
+  - 15
+  - 15
+  - 6
+  - 5
+  - 5
+  visual: lead photo, cabinet and party news
+- page: 3
+  name: States
+  section: states
+  desks:
+  - states
+  net_ci: 142
+  items: 12
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: regional politics, legislature coverage
+- page: 4
+  name: Editorial
+  section: editorial
+  desks:
+  - editorial
+  net_ci: 120
+  items: 8
+  slots:
+  - 36
+  - 21
+  - 21
+  - 21
+  - 21
+  - 6
+  - 5
+  - 5
+  visual: leaders, letters, the day's cartoon
+- page: 5
+  name: Op-Ed
+  section: opinion
+  desks:
+  - opinion
+  net_ci: 120
+  items: 8
+  slots:
+  - 36
+  - 21
+  - 21
+  - 21
+  - 21
+  - 6
+  - 5
+  - 5
+  visual: columnists, analysis, explainers
+- page: 6
+  name: City
+  section: city
+  desks: &id001
+  - city
+  - states
+  - delhi
+  net_ci: 142
+  items: 12
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: 'civic news: infrastructure, municipal, crime, courts'
+- page: 7
+  name: City & Region
+  section: city
+  desks: *id001
+  net_ci: 142
+  items: 12
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: more city and regional coverage, education, health
+- page: 8
+  name: Courts
+  section: courts
+  desks:
+  - courts
+  - national
+  net_ci: 142
+  items: 11
+  slots:
+  - 30
+  - 16
+  - 16
+  - 16
+  - 16
+  - 16
+  - 15
+  - 15
+  - 6
+  - 5
+  - 5
+  visual: Supreme Court, High Court and tribunal reports
+- page: 9
+  name: World
+  section: world
+  desks:
+  - world
+  net_ci: 135
+  items: 11
+  slots:
+  - 27
+  - 16
+  - 16
+  - 16
+  - 16
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: foreign affairs, conflicts, diplomacy
+- page: 10
+  name: World & Analysis
+  section: analysis
+  desks:
+  - analysis
+  - world
+  net_ci: 135
+  items: 11
+  slots:
+  - 27
+  - 16
+  - 16
+  - 16
+  - 16
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: deeper world coverage, think-tank views, features
+- page: 11
+  name: Business
+  section: business
+  desks:
+  - business
+  net_ci: 128
+  items: 11
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: economy, RBI, GDP, inflation, trade, policy
+- page: 12
+  name: Business & Markets
+  section: markets
+  desks:
+  - markets
+  net_ci: 128
+  items: 11
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: Sensex and Nifty, stocks, commodities, forex, results
+- page: 13
+  name: Sport
+  section: sport
+  desks:
+  - sport
+  net_ci: 128
+  items: 11
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: cricket first, football, tennis, athletics, scores
+- page: 14
+  name: Sport & Fixtures
+  section: sport
+  desks:
+  - sport
+  net_ci: 128
+  items: 11
+  slots:
+  - 26
+  - 15
+  - 15
+  - 15
+  - 15
+  - 15
+  - 14
+  - 14
+  - 6
+  - 5
+  - 5
+  visual: other sport, schedules, results, fixtures
+- page: 15
+  name: Science & Environment
+  section: science
+  desks:
+  - science
+  net_ci: 128
+  items: 12
+  slots:
+  - 22
+  - 14
+  - 14
+  - 14
+  - 14
+  - 14
+  - 14
+  - 12
+  - 12
+  - 6
+  - 5
+  - 5
+  visual: science, technology, health, climate, space

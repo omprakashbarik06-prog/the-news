@@ -129,8 +129,11 @@ ALL_TEMPLATES = FRONT_TEMPLATES + INNER_TEMPLATES
 #: The Hindu's weekday sequence, which this paper follows: the front page, then the
 #: nation, the states, the world, business, sport, and only then the editorial and
 #: opinion pages. Editorial before the news is not a newspaper, it is a magazine.
-SECTION_ORDER = ["front", "national", "states", "world", "business", "sport",
-                 "editorial", "opinion", "science", "technology", "city", "back"]
+#: The order the pages appear in, which is the order of the page plan in
+#: config/pages.yaml. A fixed 15-page paper reads in this sequence.
+SECTION_ORDER = ["front", "national", "states", "editorial", "opinion", "city",
+                 "courts", "world", "analysis", "business", "markets", "sport",
+                 "science", "technology", "back"]
 
 #: What each section is called in the folio and in the page plan. The keys are what
 #: the classifier and the desk config use; these are what a reader sees.
@@ -146,6 +149,9 @@ SECTION_TITLES = {
     "science": "Science",
     "technology": "Science & Technology",
     "city": "City",
+    "courts": "Courts",
+    "markets": "Markets",
+    "analysis": "Analysis",
     "back": "Back",
 }
 
@@ -158,6 +164,9 @@ SECTION_TEMPLATE = {
     "opinion": "opinion_op_ed",
     "world": "news_lead_2col",
     "business": "news_lead_2col",
+    "courts": "news_lead_2col",
+    "markets": "news_lead_2col",
+    "analysis": "news_lead_2col",
     "sport": "back_sport",
     "back": "back_sport",
 }

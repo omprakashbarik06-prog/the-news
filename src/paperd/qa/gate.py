@@ -26,6 +26,7 @@ from paperd.qa.measure import DEFECT_BELOW, measure_box
 
 BLOCKER = "blocker"
 QUALITY = "quality"
+NOTE = "note"
 
 #: A headline below this cannot be read in a broadsheet column.
 MIN_HEADLINE_PT = 14
@@ -118,6 +119,8 @@ def gate(model: dict, design, *, strict: bool = False) -> GateReport:
 
     seen_stories: dict[int, int] = {}
 
+    fixed = bool(model.get("fixed_pages"))
+
     for page in pages:
         number = int(page.get("page", 1))
         section = page.get("section", "")
@@ -125,7 +128,15 @@ def gate(model: dict, design, *, strict: bool = False) -> GateReport:
         report.boxes += len(boxes)
 
         if not boxes:
-            report.add("empty page", BLOCKER, "a page with no boxes", number)
+            # In a fixed paper the page count is a promise: page 6 is the City page
+            # whether the city desk filed copy or not. Printing it short is the honest
+            # outcome and the fill measure already says so; refusing the edition would
+            # withhold the whole paper over one quiet desk.
+            if fixed:
+                report.add("empty page", NOTE,
+                           "a planned page carried no copy - printed short", number)
+            else:
+                report.add("empty page", BLOCKER, "a page with no boxes", number)
             continue
 
         fills: list[float] = []

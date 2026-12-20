@@ -930,7 +930,8 @@ def cmd_layout(args: argparse.Namespace) -> int:
         heads = " | ".join(b["headline"][:34] for b in page["boxes"][:3])
         print(f"    p{page['page']} {page['folio']:16} {page['template']:22} {heads}")
     if args.out:
-        written = write_model(report.model, Path(args.out))
+        written = write_model(report.model, Path(args.out),
+                                  fixed=getattr(report, 'fixed_pages', False))
         print(f"\nwrote {written} pages to {args.out}")
     return 0
 
@@ -1102,6 +1103,20 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plan_is_fixed() -> bool:
+    """True when config/pages.yaml fixes the page count."""
+    import yaml
+
+    from paperd.settings import settings
+
+    try:
+        data = yaml.safe_load((settings.config_dir / "pages.yaml").read_text(
+            encoding="utf-8")) or {}
+    except Exception:
+        return False
+    return bool(data.get("fixed"))
+
+
 def cmd_edition(args: argparse.Namespace) -> int:
     """Fill every page, measure it, and go back for more copy where it came out thin.
 
@@ -1118,6 +1133,7 @@ def cmd_edition(args: argparse.Namespace) -> int:
     placed 69 of them; 1,169 were refused as too short for a 250-word floor.
     """
     import json
+    import os
     import shutil
     from pathlib import Path
 
@@ -1143,13 +1159,27 @@ def cmd_edition(args: argparse.Namespace) -> int:
     page_target = float(args.page_target)
     growth = float(args.growth)
     #: A paper of 22 full pages beats a paper of 28 thin ones, so a round that comes
-    #: out at this fill is preferred however many pages it took.
+    #: out at this fill is preferred however many pages it took. This is the goal the
+    #: loop works towards; ``target`` above is only the point at which a paper is
+    #: published without a short-edition label.
     dense_fill = float(getattr(args, "dense_fill", None) or 95.0)
-    # The floor stops at 200. Below that the copy is a brief, and filling pages with
-    # briefs to reach a percentage is padding with a nicer name. A shorter paper is
-    # the honest answer.
-    hard_floor = max(200, int(getattr(args, "min_words", None) or 200))
+    # The floor descends past 200 when the pool runs out. 200 is where the copy stops
+    # being a story and becomes a brief, so it is a preference, not a wall: if the only
+    # way to fill the pages is shorter copy, shorter copy is what goes in - a paper of
+    # 22 full pages at 96 percent is better than 28 at 78, and better again than a
+    # labelled short edition. --min-words is the absolute stop.
+    # The composer drops a section's thin tail page when the rest is full - fewer,
+    # fuller pages is the only thing that actually raises the mean. It must NOT run on
+    # a fixed plan: there, a page the plan demands is not a tail to be trimmed, and
+    # dropping it renumbers the paper and breaks the promise of the page count.
+    if _plan_is_fixed():
+        os.environ.pop("PAPERD_TRIM_FILL", None)
+        print("  fixed plan: 15 pages are printed as written, fill is reported not trimmed")
+    else:
+        os.environ["PAPERD_TRIM_FILL"] = f"{dense_fill:.1f}"
+    hard_floor = max(40, int(getattr(args, "min_words", None) or 60))
     floor_now = max(hard_floor, MIN_BODY_WORDS)
+    placed_last = -1
 
     model_path = Path(args.model)
     pdf_path = Path(args.out)
@@ -1171,7 +1201,7 @@ def cmd_edition(args: argparse.Namespace) -> int:
         with session_scope() as session:
             built = build_layout(session, edition_date=edition_date)
 
-        write_model(built.model, model_path)
+        write_model(built.model, model_path, fixed=_plan_is_fixed())
         fitted = load_model(model_path)
         autofit(fitted, load_design())
         model_path.write_text(json.dumps(fitted, indent=2, ensure_ascii=False),
@@ -1198,19 +1228,26 @@ def cmd_edition(args: argparse.Namespace) -> int:
         shutil.copyfile(model_path, model_path.with_suffix(f".r{attempt}.json"))
         shutil.copyfile(pdf_path, pdf_path.with_suffix(f".r{attempt}.pdf"))
 
-        if fill.mean >= target:
-            print(f"  mean {fill.mean:.1f}% meets the {target:.0f}% target")
+        if fill.mean >= dense_fill:
+            print(f"  mean {fill.mean:.1f}% meets the {dense_fill:.0f}% goal")
             break
 
         # b. go back for more copy in exactly the sections that came out thin
         for section in thin:
             boost[section] = boost.get(section, 1.0) * growth
-        # d. after three rounds of asking politely, lower the gate as well - but the
-        # floor stops at 200, because below that the copy is a brief and filling pages
-        # with briefs is padding by another name.
-        if attempt >= 3 and floor_now > hard_floor:
-            floor_now = max(hard_floor, int(round(floor_now * 0.75)))
-            print(f"    three rounds short - lowering the word floor to {floor_now}")
+
+        # d. when the fetched pool stops yielding more stories, asking for more slots
+        # achieves nothing - the copy is not there. Lower the floor instead: a brief of
+        # 150 words is a real story about a real event, and printing it fills the page
+        # honestly where a blank column fills it with nothing.
+        exhausted = plan.placed <= placed_last
+        placed_last = plan.placed
+        if (exhausted or attempt >= 3) and floor_now > hard_floor:
+            lower = max(hard_floor, int(round(floor_now * 0.75)))
+            if lower < floor_now:
+                floor_now = lower
+                why = "pool exhausted" if exhausted else "three rounds short"
+                print(f"    {why} - lowering the word floor to {floor_now}")
 
     # ---- which round is the paper? -------------------------------------------------
     # Not simply the fullest: a 22-page paper at 96 percent is a better newspaper than
@@ -1499,7 +1536,9 @@ def build_parser() -> argparse.ArgumentParser:
     edition.add_argument("--edition-date", default=None)
     edition.add_argument("--target-fill", type=float, default=None,
                          help="mean column fill to reach (default: the fill target)")
-    edition.add_argument("--max-attempts", type=int, default=4)
+    edition.add_argument("--max-attempts", type=int, default=10,
+                         help="rounds to try: the loop keeps going while the floor "
+                              "can still be lowered towards --dense-fill")
     edition.add_argument("--growth", type=float, default=1.6,
                          help="how much more copy to ask for after a thin attempt")
     edition.add_argument("--page-target", type=float, default=95.0,
@@ -1510,9 +1549,9 @@ def build_parser() -> argparse.ArgumentParser:
     edition.add_argument("--strict", action="store_true",
                          help="exit 1 when the paper is short instead of publishing it "
                               "labelled")
-    edition.add_argument("--min-words", type=int, default=None,
-                         help="lowest word count to print on a retry; falls each "
-                              "attempt until the paper fills")
+    edition.add_argument("--min-words", type=int, default=60,
+                         help="the absolute floor. The loop descends towards it each "
+                              "round the pool runs out, until --dense-fill is reached")
     edition.add_argument("--model", default="data/pages.json")
     edition.add_argument("--out", default="data/edition.pdf")
     edition.set_defaults(func=cmd_edition)

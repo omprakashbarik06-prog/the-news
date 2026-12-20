@@ -24,6 +24,7 @@ from reportlab.platypus import Paragraph
 from reportlab.lib.styles import ParagraphStyle
 
 from paperd.layout.design import Design, load_design
+from paperd.layout.templates import SECTION_TITLES
 from paperd.layout.grid import DEFAULT_GRID
 from paperd.render.fonts import fallback_report, register_all
 
@@ -75,6 +76,27 @@ def _copy_height(paras: list[str], width: float, style: ParagraphStyle) -> float
             continue
         total += h + getattr(style, "spaceAfter", 0)
     return total
+
+
+def _draw_empty_page(c, page: dict, design, fonts) -> None:
+    """A planned page with nothing on it: the folio, the section, and one honest line."""
+    number = int(page.get("page", 1))
+    section = page.get("section") or "news"
+    colour = HexColor(page.get("colour") or "#111111")
+    top = PAGE_H - MARGIN_TOP
+    c.setFont(fonts["sans_bold"].name, 8)
+    c.setFillColor(colour)
+    c.drawString(MARGIN_SIDE, top, _printable(_folio_text(page), fonts["sans_bold"]))
+    c.drawRightString(PAGE_W - MARGIN_SIDE, top, "THE NEWS")
+    c.setStrokeColor(colour)
+    c.setLineWidth(design.folio_rule_pt)
+    c.line(MARGIN_SIDE, top - 5, PAGE_W - MARGIN_SIDE, top - 5)
+    c.setFillColor(HexColor("#8a8a8a"))
+    c.setFont(fonts["sans_label"].name, 9)
+    c.drawString(MARGIN_SIDE, top - 40,
+                 _printable(f"No {SECTION_TITLES.get(section, section).lower()} copy "
+                            f"was filed for this page today.", fonts["sans_label"]))
+    c.setFillColor(black)
 
 
 def _folio_text(page: dict) -> str:
@@ -551,6 +573,12 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
 
     for page in pages:
         number = int(page.get("page", 1))
+        if not (page.get("boxes") or []) and model.get("fixed_pages"):
+            # A planned page that no desk filed copy for. It keeps its place in the
+            # paper, and it says so rather than printing as a blank sheet.
+            _draw_empty_page(c, page, design, fonts)
+            c.showPage()
+            continue
         colour = HexColor(page.get("colour") or "#111111")
         frame_top = PAGE_H - MARGIN_TOP - FOLIO_BAND
 

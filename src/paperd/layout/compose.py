@@ -16,6 +16,7 @@ Op-Eds are signed and represent the author. They never share a page.
 from __future__ import annotations
 
 import math
+import os
 
 import re
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from paperd.layout.picture import picture_height_in
 from paperd.render.fonts import register_all
 from paperd.layout.headline import fit_headline
 from paperd.layout.templates import (
+    SECTION_TITLES,
     SECTION_ORDER, PageTemplate, choose_template, templates_for,
 )
 
@@ -1106,12 +1108,80 @@ def compose(pages: dict[int, tuple[str, list[StoryCopy]]], *,
 
     out: list[Page] = []
     number = 1
+    trimmed: list[Box] = []
     for section in order:
         packed = _pack_columns(groups[section], section, number, grid, design)
+        if packed and TRIM_FILL > 0:
+            # drop a thin tail, but only when the rest of the section is full. A section
+            # that is thin throughout is a thin section, and cutting it shorter does not
+            # make it fuller - it only loses stories.
+            while (len(packed) > 1
+                   and _packed_fill(packed[-1]) < TRIM_FILL
+                   and all(_packed_fill(p) >= TRIM_KEEP for p in packed[:-1])):
+                tail = packed.pop()
+                trimmed.extend(tail.boxes)
         if packed:
             out.extend(packed)
             number = packed[-1].number + 1
+    if trimmed:
+        print(f"  trimmed {len(trimmed)} story(ies) from thin tail pages "
+              f"to keep every page above {TRIM_FILL:.0f}%")
     return out
+
+
+#: A section that ends on a part-filled page drags the whole paper down, and adding
+#: more copy cannot fix it: content and pages grow together, so the ratio stands still.
+#: What raises the ratio is printing FEWER, fuller pages. When this is set, a section
+#: whose last page is thin - and whose other pages are already full - drops that last
+#: page, and the stories on it with it. A paper of 22 full pages is a better newspaper
+#: than one of 28 where six pages are half white.
+TRIM_FILL = float(os.environ.get("PAPERD_TRIM_FILL", "0") or 0)
+#: The other pages must already be at least this full before a tail is worth dropping.
+TRIM_KEEP = 90.0
+
+
+def _packed_fill(pg: Page, capacity: float = FRAME_CI_PER_COLUMN) -> float:
+    """How full a packed page is, in percent of its column depth."""
+    if not pg.boxes or capacity <= 0:
+        return 0.0
+    bottom = max(float(b.y_in) + float(b.depth_in) for b in pg.boxes)
+    return min(100.0, 100.0 * bottom / capacity)
+
+
+def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
+                  grid: Grid | None = None,
+                  design: Design | None = None) -> list[Page]:
+    """One page per planned page, in plan order, and no regrouping.
+
+    A fixed paper is a plan, not a result: page 8 is the Courts page whether the courts
+    filed two stories or twenty, and page 15 is the last page. The packing composer
+    decides how many pages a section needs, which is right when the paper grows to fit
+    the news and wrong when the news has to fit the paper.
+
+    A page whose slots are thin is still a page. It prints short rather than vanishing,
+    and the fill measure says so.
+    """
+    out: list[Page] = []
+    for number in sorted(pages):
+        section, copies = pages[number]
+        out.append(compose_page(number, section, copies, grid=grid, design=design))
+    return out
+
+
+def empty_page(number: int, section: str, *, grid: Grid | None = None,
+               design: Design | None = None) -> Page:
+    """A planned page with no copy filed for it.
+
+    A fixed paper keeps its page even when the desk filed nothing: the reader sees the
+    section standing where the plan says it stands, and the fill measure counts it as
+    the empty page it is. Deleting it would silently reshape the paper and make the
+    page numbers of everything after it wrong.
+    """
+    design = design or load_design()
+    return Page(number=number, section=section, template="empty",
+                folio=design.folio(section, number),
+                colour=design.colour.get(section, design.colour.get("front", "#111")),
+                boxes=[])
 
 
 def section_order_index(section: str) -> int:

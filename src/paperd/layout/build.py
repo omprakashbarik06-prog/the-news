@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from paperd.layout.compose import StoryCopy, compose
+from paperd.layout.compose import StoryCopy, compose, compose_fixed, empty_page
 from paperd.layout.templates import SECTION_ORDER
 from paperd.store.models import Article, Media, PlanSlot, Story
 
@@ -35,6 +35,10 @@ class LayoutReport:
     unsigned_editorials: int = 0
     #: slots dropped because they arrived with no copy. Never a box on a page.
     empty_slots: list[str] = field(default_factory=list)
+    #: planned pages that no desk filed copy for. A fixed paper still prints them.
+    empty_pages: list[str] = field(default_factory=list)
+    #: True when the plan fixes the page count, so later stages must not reshape it
+    fixed_pages: bool = False
     model: list[dict] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -47,6 +51,34 @@ def _section_rank(section: str) -> int:
         return SECTION_ORDER.index(section)
     except ValueError:
         return len(SECTION_ORDER)
+
+
+def _planned_pages() -> list[dict]:
+    """The page plan as written in config/pages.yaml."""
+    import yaml
+
+    from paperd.settings import settings
+
+    try:
+        data = yaml.safe_load((settings.config_dir / "pages.yaml").read_text(
+            encoding="utf-8")) or {}
+    except Exception:
+        return []
+    return list(data.get("pages") or [])
+
+
+def _plan_is_fixed() -> bool:
+    """True when config/pages.yaml is a fixed plan rather than a shape to fill."""
+    import yaml
+
+    from paperd.settings import settings
+
+    try:
+        data = yaml.safe_load((settings.config_dir / "pages.yaml").read_text(
+            encoding="utf-8")) or {}
+    except Exception:
+        return False
+    return bool(data.get("fixed"))
 
 
 def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutReport:
@@ -154,7 +186,23 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
                     copy.image_path = f"held:{held}"
                     copy.image_credit = "photograph held"
 
-    composed = compose(pages)
+    # A plan that declares itself fixed is printed as written: one page per entry, in
+    # order. Otherwise the composer decides how many pages each section needs.
+    if _plan_is_fixed():
+        # every planned page is printed, in plan order, whether or not a desk filed
+        # copy for it. A fixed paper that quietly loses its Courts page is not fixed.
+        composed = compose_fixed(pages)
+        present = {pg.number for pg in composed}
+        for planned in _planned_pages():
+            if int(planned["page"]) not in present:
+                composed.append(empty_page(int(planned["page"]),
+                                           str(planned.get("section") or "news")))
+                report.empty_pages.append(
+                    f"p{planned['page']} {planned.get('name')}: no copy filed")
+        composed.sort(key=lambda pg: pg.number)
+        report.fixed_pages = True
+    else:
+        composed = compose(pages)
     report.pages = len(composed)
     for page in composed:
         data = page.as_dict()
@@ -173,9 +221,14 @@ def build(session: Session, *, edition_date: dt.date | None = None) -> LayoutRep
     return report
 
 
-def write_model(model: list[dict], path) -> int:
+def write_model(model: list[dict], path, *, fixed: bool = False) -> int:
     """Write the page model as JSON. Stage 9 renders it; nothing here draws."""
     payload = {"edition": dt.date.today().isoformat(), "pages": model}
+    if fixed:
+        # recorded so every later stage knows the page count is a promise, not a
+        # result: autofit must not drop an empty planned page, and the renderer must
+        # draw all fifteen.
+        payload["fixed_pages"] = True
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return len(model)
