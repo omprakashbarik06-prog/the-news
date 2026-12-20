@@ -1,265 +1,198 @@
-# The News - newsletter and independent-publication registry.
-#
-# These carry "content runs intact": the full post usually arrives inside the
-# feed (Substack puts it in content:encoded), so the opinion and long-read pages
-# get real text without a paywall fight. `preserve_body: true` tells the
-# pipeline to keep the feed body even if it is short.
-#
-# `url: null` means: the publication is registered, its feed URL has not been
-# confirmed. Fill in `<publication>.substack.com/feed` (or the custom-domain
-# /feed) and the source starts working - no code change. Run
-# `paperd sources verify --all` afterwards to confirm.
-#
-# Home section = the page the editorial stage should first consider for it
-# (Appendix B of the project brief).
-
-# LANE A - two ways to read what you already pay for
-# ------------------------------------------------
-# `kind: imap` reads the newsletter from YOUR mailbox. Cleanest option: it is
-# your subscription, the exact text the publisher sent, full HTML and images, no
-# scraping and no bot detection. Credentials come from the environment only:
-#   PAPERD_IMAP_HOST, PAPERD_IMAP_PORT, PAPERD_IMAP_USER, PAPERD_IMAP_PASSWORD
-#
-#   - key: the-ken-imap
-#     name: The Ken (mailbox)
-#     kind: imap
-#     lane: verbatim_newsletter
-#     rights: personal_only          # personal edition only - never distributed
-#     preserve_body: true
-#     enabled: false
-#     options:
-#       mailbox: INBOX
-#       sender: the-ken.com          # substring match on the From header
-#       since_days: 3
-#
-# `kind: authed_web` reads a gated page with a cookie YOU already hold. It
-# refuses to run unless rights is personal_only AND options.personal_use is true.
-#   options: {cookie_env: PAPERD_COOKIE_THEKEN, personal_use: true}
-#
-# Both are for a single-reader personal edition. `paperd export` refuses to emit
-# personal_only articles unless you pass --personal-edition.
-
 version: 1
-
 defaults:
   kind: substack
   language: en
   enabled: false
   preserve_body: true
   weight: 1.2
-  # newsletters publish their own text in the feed; excerpt stays the safe default
   rights: excerpt
-
 sources:
-  - key: the-india-cable
-    url: https://www.theindiacable.com/feed
-    enabled: true
-    name: The India Cable
-    kind: substack
-    publisher: The Wire
-    section: national
-    weight: 1.3
-    rights: excerpt
-    lane: verbatim_newsletter
-    preserve_body: true
-    notes: "Substack feed: public posts only (Friday is their no-paywall day); unverified from this network"
-
-  - key: the-signal
-    url: https://newsletter.thesignal.co/feed
-    enabled: true
-    name: The Signal (The Core)
-    section: business
-    weight: 1.3
-    notes: "beehiiv newsletter; Substack mirror at daily.thesignal.co/feed - unverified from this network"
-
-  - key: scroll-newsletter
-    url: https://scrollnewsletter.substack.com/feed
-    kind: substack
-    enabled: true
-    name: Scroll.in Newsletter
-    section: national
-    weight: 1.2
-    notes: "Substack feed supplied by operator 18 Dec; unverified from this network"
-
-  - key: the-quint-newsletter
-    url: https://www.thequint.com/feed
-    kind: rss
-    enabled: true
-    name: The Quint Newsletter
-    section: national
-    weight: 1.1
-    notes: "The Quint site feed (https, not the http URL given); the newsletter itself is email-only, so this is the closest legitimate web feed"
-
-  - key: the-grey-area
-    deferred: true
-    name: The Grey Area
-    section: opinion
-    weight: 1.2
-    notes: >-
-      The URL supplied (media.rss.com/the-grey-area-podcast) is a PODCAST feed:
-      episodes with audio enclosures, no article text. Left off - give the article
-      newsletter URL instead and it can be wired in one line.
-
-  - key: anticipating-the-unintended
-    url: https://publicpolicy.substack.com/feed
-    enabled: true
-    name: Anticipating the Unintended
-    section: opinion
-    weight: 1.4
-    notes: "publicpolicy.substack.com IS Anticipating the Unintended (Kotasthane & RSJ) - confirmed; unverified from this network"
-
-  - key: india-inside-out
-    url: https://rohanvenkat.substack.com/feed
-    enabled: true
-    name: India Inside Out
-    section: national
-    weight: 1.3
-    notes: "handle confirmed: rohanvenkat.substack.com"
-
-  - key: india-politics-power
-    url: https://rgupta.substack.com/feed
-    enabled: true
-    name: "India: Politics, Power & Public Discourse"
-    section: national
-    weight: 1.3
-    notes: "handle confirmed: rgupta.substack.com"
-
-  - key: get-down-and-shruti
-    url: https://srajagopalan.substack.com/feed
-    enabled: true
-    name: Get Down and Shruti
-    section: opinion
-    weight: 1.3
-    notes: "handle confirmed: srajagopalan.substack.com"
-
-  - key: sharpswarajya
-    url: https://sharpbyswarajya.substack.com/feed
-    kind: substack
-    enabled: true
-    name: SharpSwarajya
-    section: national
-    weight: 1.1
-    notes: "handle confirmed from the URL supplied; unverified from this network"
-
-  - key: boom-live
-    deferred: true
-    name: BOOM
-    section: fact_check
-    weight: 1.4
-    notes: "India's leading fact-checking newsroom. Fact Check / General news."
-
-  - key: indiaspend
-    url: https://weekly.isignal.in/feed
-    enabled: true
-    name: IndiaSpend
-    section: data
-    weight: 1.4
-    notes: "IndiaSpend renamed ISignal in Jul 2026; weekly.isignal.in is its Substack - confirmed"
-
-  - key: article-14
-    url: https://article-14.com/feed
-    enabled: true
-    name: Article 14
-    section: national
-    weight: 1.4
-    notes: "homepage supplied by operator 18 Dec; /feed derived, unverified - confirm with sources verify"
-
-  - key: the-ken
-    url: https://the-ken.com/feed/
-    enabled: true
-    name: The Ken
-    kind: rss
-    publisher: The Ken
-    section: business
-    weight: 1.4
-    rights: headline_link
-    lane: aggregator
-    preserve_body: false
-    options: {fetch_body: false}
-    notes: >-
-      Their feed carries headline and summary only, and their FAQ says stories may
-      not be downloaded, so this is headline_link with no body fetch.
-
-  - key: indian-express-briefing
-    name: Indian Express Daily Briefing
-    section: national
-    weight: 1.2
-    notes: >-
-      Covered: the 15 Indian Express section feeds in sources.yaml are this briefing's
-      content. No separate feed needed.
-
-  - key: reuters-daily-briefing
-    name: Reuters Daily Briefing
-    kind: google_news
-    url: https://news.google.com/rss/search?q=when:24h+site:reuters.com&ceid=US:en&hl=en-US&gl=US
-    publisher: Reuters
-    rights: headline_link
-    lane: aggregator
-    options: {resolve_urls: 0}
-    enabled: true
-    notes: >-
-      Reuters has no public RSS of its own; this is a Google News site query for the
-      last 24 hours of reuters.com. headline_link: headline, dek and link only.
-    section: world
-    weight: 1.2
-    notes: "Newsletter. World / Business."
-
-  - key: bbc-news-briefing
-    url: https://feeds.bbci.co.uk/news/rss.xml
-    enabled: true
-    name: BBC News Briefing
-    section: world
-    weight: 1.2
-    notes: "English BBC top-news feed; the Hindi feeds you listed are a separate edition and not used in an English paper"
-
-  - key: the-morning-context
-    url: https://tmcarchives.substack.com/feed
-    enabled: true
-    name: The Morning Context
-    section: business
-    weight: 1.3
-    notes: "archive Substack supplied by operator 18 Dec; unverified"
-
-  - key: mint-top-of-the-morning
-    name: Mint Top of the Morning
-    section: business
-    weight: 1.2
-    notes: >-
-      Covered: the 16 Mint section feeds in sources.yaml are this briefing's content
-      (the web page is only an archive of past issues). No separate feed needed.
-
-  - key: scroll-india-fix
-    url: https://indiafix.stck.me/feed
-    kind: rss
-    enabled: true
-    name: "Scroll - The India Fix"
-    section: national
-    weight: 1.2
-    notes: "The India Fix is published on stck.me; /feed derived from the URL supplied, unverified Production run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query."
-
-  - key: prs-india
-    url: https://prsindia.org/feed
-    enabled: true
-    name: PRS India
-    section: parliament
-    weight: 1.3
-    notes: "homepage supplied by operator 18 Dec; try /rss if /feed 404s, unverified Production run: 404 at /feed; PRS serves no RSS. Coverage comes from the Google News site query."
-
-  - key: guardian-this-is-india
-    url: https://www.theguardian.com/world/series/this-is-india/rss
-    kind: rss
-    enabled: true
-    name: "The Guardian - This Is India"
-    section: world
-    weight: 1.1
-    notes: "series page supplied by operator 18 Dec; Guardian series feeds answer at /rss, unverified"
-
-  - key: filter-coffee
-    url: https://filtercoffee.substack.com/feed
-    enabled: true
-    name: Filter Coffee
-    section: culture
-    weight: 1.1
-    notes: "feed URL supplied by operator 18 Dec; unverified from this network"
-
-  # added from the operator's URL list, 18 Dec
+- key: the-india-cable
+  url: https://www.theindiacable.com/feed
+  enabled: true
+  name: The India Cable
+  kind: substack
+  publisher: The Wire
+  section: national
+  weight: 1.3
+  rights: excerpt
+  lane: verbatim_newsletter
+  preserve_body: true
+  notes: 'Substack feed: public posts only (Friday is their no-paywall day); unverified from this network'
+- key: the-signal
+  url: https://newsletter.thesignal.co/feed
+  enabled: true
+  name: The Signal (The Core)
+  section: business
+  weight: 1.3
+  notes: beehiiv newsletter; Substack mirror at daily.thesignal.co/feed - unverified from this network
+- key: scroll-newsletter
+  url: https://scrollnewsletter.substack.com/feed
+  kind: substack
+  enabled: true
+  name: Scroll.in Newsletter
+  section: national
+  weight: 1.2
+  notes: Substack feed supplied by operator 18 Dec; unverified from this network
+- key: the-quint-newsletter
+  url: https://www.thequint.com/feed
+  kind: rss
+  enabled: true
+  name: The Quint Newsletter
+  section: national
+  weight: 1.1
+  notes: The Quint site feed (https, not the http URL given); the newsletter itself is email-only, so
+    this is the closest legitimate web feed
+- key: the-grey-area
+  deferred: true
+  name: The Grey Area
+  section: opinion
+  weight: 1.2
+  notes: 'The URL supplied (media.rss.com/the-grey-area-podcast) is a PODCAST feed: episodes with audio
+    enclosures, no article text. Left off - give the article newsletter URL instead and it can be wired
+    in one line.'
+- key: anticipating-the-unintended
+  url: https://publicpolicy.substack.com/feed
+  enabled: true
+  name: Anticipating the Unintended
+  section: opinion
+  weight: 1.4
+  notes: publicpolicy.substack.com IS Anticipating the Unintended (Kotasthane & RSJ) - confirmed; unverified
+    from this network
+- key: india-inside-out
+  url: https://rohanvenkat.substack.com/feed
+  enabled: true
+  name: India Inside Out
+  section: national
+  weight: 1.3
+  notes: 'handle confirmed: rohanvenkat.substack.com'
+- key: india-politics-power
+  url: https://rgupta.substack.com/feed
+  enabled: true
+  name: 'India: Politics, Power & Public Discourse'
+  section: national
+  weight: 1.3
+  notes: 'handle confirmed: rgupta.substack.com'
+- key: get-down-and-shruti
+  url: https://srajagopalan.substack.com/feed
+  enabled: true
+  name: Get Down and Shruti
+  section: opinion
+  weight: 1.3
+  notes: 'handle confirmed: srajagopalan.substack.com'
+- key: sharpswarajya
+  url: https://sharpbyswarajya.substack.com/feed
+  kind: substack
+  enabled: true
+  name: SharpSwarajya
+  section: national
+  weight: 1.1
+  notes: handle confirmed from the URL supplied; unverified from this network
+- key: boom-live
+  deferred: true
+  name: BOOM
+  section: fact_check
+  weight: 1.4
+  notes: India's leading fact-checking newsroom. Fact Check / General news.
+- key: indiaspend
+  url: https://weekly.isignal.in/feed
+  enabled: true
+  name: IndiaSpend
+  section: data
+  weight: 1.4
+  notes: IndiaSpend renamed ISignal in Jul 2026; weekly.isignal.in is its Substack - confirmed
+- key: article-14
+  url: https://article-14.com/feed
+  enabled: true
+  name: Article 14
+  section: national
+  weight: 1.4
+  notes: homepage supplied by operator 18 Dec; /feed derived, unverified - confirm with sources verify
+- key: the-ken
+  url: https://the-ken.com/feed/
+  enabled: true
+  name: The Ken
+  kind: rss
+  publisher: The Ken
+  section: business
+  weight: 1.4
+  rights: headline_link
+  lane: aggregator
+  preserve_body: false
+  options:
+    fetch_body: false
+  notes: Their feed carries headline and summary only, and their FAQ says stories may not be downloaded,
+    so this is headline_link with no body fetch.
+- key: indian-express-briefing
+  name: Indian Express Daily Briefing
+  section: national
+  weight: 1.2
+  notes: 'Covered: the 15 Indian Express section feeds in sources.yaml are this briefing''s content. No
+    separate feed needed.'
+- key: reuters-daily-briefing
+  name: Reuters Daily Briefing
+  kind: google_news
+  url: https://news.google.com/rss/search?q=when:24h+site:reuters.com&ceid=US:en&hl=en-US&gl=US
+  publisher: Reuters
+  rights: headline_link
+  lane: aggregator
+  options:
+    resolve_urls: 0
+  enabled: true
+  notes: Newsletter. World / Business.
+  section: world
+  weight: 1.2
+- key: bbc-news-briefing
+  url: https://feeds.bbci.co.uk/news/rss.xml
+  enabled: true
+  name: BBC News Briefing
+  section: world
+  weight: 1.2
+  notes: English BBC top-news feed; the Hindi feeds you listed are a separate edition and not used in
+    an English paper
+- key: the-morning-context
+  url: https://tmcarchives.substack.com/feed
+  enabled: true
+  name: The Morning Context
+  section: business
+  weight: 1.3
+  notes: archive Substack supplied by operator 18 Dec; unverified
+- key: mint-top-of-the-morning
+  name: Mint Top of the Morning
+  section: business
+  weight: 1.2
+  notes: 'Covered: the 16 Mint section feeds in sources.yaml are this briefing''s content (the web page
+    is only an archive of past issues). No separate feed needed.'
+- key: scroll-india-fix
+  url: https://indiafix.stck.me/rss
+  kind: rss
+  enabled: true
+  name: Scroll - The India Fix
+  section: national
+  weight: 1.2
+  notes: 'verified 2026-12-20: stck.me serves RSS at /rss, not /feed (/feed is 404). Live items dated
+    2026-12-14.'
+- key: prs-india
+  url: https://news.google.com/rss/search?q=site%3Aprsindia.org&hl=en-IN&gl=IN&ceid=IN:en
+  enabled: true
+  name: PRS India
+  section: parliament
+  weight: 1.3
+  notes: 'verified 2026-12-20: prsindia.org publishes no RSS feed at all (/feed and /rss both 404), so
+    the site is read through Google News.'
+  kind: google_news
+- key: guardian-this-is-india
+  url: https://www.theguardian.com/world/series/this-is-india/rss
+  kind: rss
+  enabled: true
+  name: The Guardian - This Is India
+  section: world
+  weight: 1.1
+  notes: series page supplied by operator 18 Dec; Guardian series feeds answer at /rss, unverified
+- key: filter-coffee
+  url: https://filtercoffee.substack.com/feed
+  enabled: true
+  name: Filter Coffee
+  section: culture
+  weight: 1.1
+  notes: feed URL supplied by operator 18 Dec; unverified from this network

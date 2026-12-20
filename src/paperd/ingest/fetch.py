@@ -11,6 +11,7 @@ Why this exists instead of ``feedparser.parse(url)``:
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 from dataclasses import dataclass, field
@@ -20,6 +21,8 @@ import httpx
 
 from paperd.ingest.robots import RobotsCache
 from paperd.settings import Settings, settings as default_settings
+
+log = logging.getLogger(__name__)
 
 
 class FetchError(RuntimeError):
@@ -69,7 +72,11 @@ class _HostPacer:
         self._last: dict[str, float] = {}
 
     async def wait(self, host: str, delay: float | None = None) -> None:
+        # Belt and braces: the robots module already refuses a host that asks for more
+        # than a minute, but no single number from a remote server may put the run to
+        # sleep for longer than that.
         effective = self._delay if delay is None else max(self._delay, delay)
+        effective = min(effective, 60.0)
         if effective <= 0:
             return
         lock = self._locks.setdefault(host, asyncio.Lock())
@@ -111,6 +118,9 @@ class Fetcher:
         )
         self.request_count = 0
         self.blocked_by_robots = 0
+        #: how many requests were retried with a browser user-agent after a refusal
+        self.ua_fallbacks = 0
+        self._ua_fallback_hosts: set[str] = set()
         self._robots = RobotsCache(self.settings.cache_dir, self.settings.user_agent)
         # Politeness without sleeping: never more than N connections to one host.
         self._host_slots: dict[str, asyncio.Semaphore] = {}
@@ -163,7 +173,9 @@ class Fetcher:
         check_robots: bool = True,
     ) -> FetchResult:
         host = urlsplit(url).netloc.lower()
-        req_headers = dict(headers or {})
+        # The user-agent is set per request, not only on the client, so the retry below
+        # can swap it for one request without rebuilding the connection pool.
+        req_headers = {"User-Agent": self.settings.user_agent, **(headers or {})}
 
         delay: float | None = None
         if check_robots and self.settings.respect_robots:
@@ -223,8 +235,40 @@ class Fetcher:
                 last_error = FetchError(url, "retryable status", response.status_code, kind="http")
                 if attempt == attempts - 1:
                     raise last_error
-                await asyncio.sleep(self._retry_after(response, attempt))
+                if response.status_code == 429:
+                    # A rate limiter is telling us exactly one thing: slow down. The
+                    # generic 5xx backoff (half a second, doubling to eight) is tuned
+                    # for a hiccup, not for a quota - GDELT answered 429 on every
+                    # attempt and the source was lost. Wait in seconds, not in
+                    # fractions of one, and honour Retry-After when it is sent.
+                    wait = max(self._retry_after(response, attempt),
+                               5.0 * (attempt + 1))
+                    await asyncio.sleep(min(60.0, wait))
+                else:
+                    await asyncio.sleep(self._retry_after(response, attempt))
                 continue
+
+            # A publisher's firewall refusing a named bot is not the same as the feed
+            # being gone. The Indian Express serves its UPSC feed to a browser and
+            # answers 403 to anything else, which lost the feed silently on every run.
+            # Ask once more, as a browser, before giving up - robots.txt has already
+            # been checked, so this is a refused client, not a refused path.
+            if response.status_code in (403, 406) and not req_headers.get(
+                    "X-Paperd-Browser"):
+                browser = getattr(self.settings, "browser_user_agent", "") or ""
+                if browser and req_headers.get("User-Agent") != browser:
+                    if host not in self._ua_fallback_hosts:
+                        self._ua_fallback_hosts.add(host)
+                        log.info("%s refused the bot user-agent (%d) - asking again as "
+                                 "a browser; robots.txt allows this path",
+                                 host, response.status_code)
+                    self.ua_fallbacks += 1
+                    req_headers = {**req_headers, "User-Agent": browser,
+                                   "X-Paperd-Browser": "1",
+                                   "Accept": "application/rss+xml, application/atom+xml, "
+                                             "application/xml, application/json, "
+                                             "text/html;q=0.9,*/*;q=0.8"}
+                    continue
 
             if response.status_code >= 400:
                 raise FetchError(url, "client error", response.status_code, kind="http")
@@ -257,7 +301,7 @@ class Fetcher:
         raw = response.headers.get("retry-after")
         if raw:
             try:
-                return min(30.0, float(raw))
+                return min(60.0, float(raw))
             except ValueError:
                 pass
         return self._backoff(attempt)

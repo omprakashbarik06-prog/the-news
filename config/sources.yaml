@@ -1128,7 +1128,7 @@ sources:
 - key: insight-ne
   name: InsightNE
   kind: rss
-  url: https://www.insightnenews.in/feed
+  url: https://www.insightnenews.in/feed.xml
   publisher: InsightNE
   section: northeast
   weight: 1.2
@@ -1136,7 +1136,7 @@ sources:
   lane: aggregator
   enabled: true
   notes: 'homepage supplied by operator 18 Dec; /feed derived, unverified Production run: 404 at /feed.
-    Coverage comes from the Google News site query.'
+    Coverage comes from the Google News site query. | feed path corrected 2026-12-20'
 - key: mint-politics
   name: Mint - Politics
   kind: rss
@@ -1239,7 +1239,7 @@ sources:
 - key: common-ground
   name: Common Ground
   kind: rss
-  url: https://commonground.stck.me/feed
+  url: https://commonground.stck.me/rss
   publisher: Common Ground
   section: national
   weight: 1.0
@@ -1247,7 +1247,8 @@ sources:
   lane: verbatim_newsletter
   enabled: true
   notes: 'stck.me newsletter URL supplied by operator 18 Dec; /feed derived, publisher unconfirmed Production
-    run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query.'
+    run: 404 at /feed; stck.me serves no RSS. Coverage comes from the Google News site query. | feed path
+    corrected 2026-12-20'
 - key: gnews-site-article-14-com
   name: Google News - article-14.com (site query)
   kind: google_news
@@ -1671,16 +1672,6 @@ sources:
   section: national
   weight: 0.95
   notes: verified 2026-12-20 via Google News; 100 items, source=PTI
-  options:
-    resolve_urls: 20
-- key: uni-national
-  name: United News of India
-  kind: google_news
-  url: https://news.google.com/rss/search?q=site%3Auniindia.com&hl=en-IN&gl=IN&ceid=IN:en
-  publisher: United News of India
-  section: national
-  weight: 0.88
-  notes: verified 2026-12-20 via Google News; 100 items, source=UNI
   options:
     resolve_urls: 20
 - key: ani-national
