@@ -124,6 +124,14 @@ jobs:
             data/media
           key: paperd-${{ github.run_id }}
 
+      - name: Back page furniture - weather, markets, the puzzle
+        # A separate step, and a file rather than an import. The layout used to import
+        # this code, and three times the import reached a build without the package
+        # beside it and took the whole edition down. Missing here costs a page of
+        # weather; it cannot cost the newspaper.
+        continue-on-error: true
+        run: paperd widgets --edition-date "$(date -u +%F)"
+
       - name: Build the edition - fetch more copy until it fills
         # One command instead of five, because a thin paper is not a shortage of news:
         # the editorial had 2,076 candidates and placed 69. If the page fill comes out
