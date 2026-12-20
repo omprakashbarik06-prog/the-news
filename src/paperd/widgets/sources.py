@@ -95,8 +95,13 @@ def air_quality() -> str:
 def markets() -> str:
     """The closing levels. Yahoo for the indices and commodities, Frankfurter for USD/INR."""
     rows: list[str] = []
+    # indices first, then commodities, then the rupee: the order a reader scans
     for label, symbol in (("Sensex", "^BSESN"), ("Nifty 50", "^NSEI"),
-                          ("Gold", "GC=F"), ("Brent crude", "BZ=F")):
+                          ("Bank Nifty", "^NSEBANK"), ("Nifty Midcap 50", "^NSEMDCP50"),
+                          ("S&P 500", "^GSPC"),
+                          ("Gold", "GC=F"), ("Silver", "SI=F"),
+                          ("Brent crude", "BZ=F"), ("Crude", "CL=F"),
+                          ("Copper", "HG=F")):
         url = (f"https://query1.finance.yahoo.com/v8/finance/chart/"
                f"{urllib.parse.quote(symbol)}?range=1d&interval=1d")
         raw = _get(url)

@@ -1766,3 +1766,106 @@ sources:
   section: opinion
   weight: 0.78
   notes: verified 2026-12-20; this is the WEEKLY magazine feed, newest item 2026-11-21
+- key: speaking-tree
+  name: The Speaking Tree
+  kind: google_news
+  url: https://news.google.com/rss/search?q=intitle%3A%22Speaking%20Tree%22%20site%3Atimesofindia.indiatimes.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: The Times of India
+  section: speaking_tree
+  weight: 0.75
+  notes: 'verified 2026-12-20: neither timesofindia''s Speaking Tree rssfeeds id nor its blogs feed returns
+    a single item, and speakingtree.in serves its homepage for /rss, /feed and /rssfeed - no feed exists.
+    Read through Google News instead; 100 items, titles are the column. Rights: Bennett Coleman, all rights
+    reserved - excerpt only. Print as a signed column, never as reporting.'
+  options:
+    resolve_urls: 5
+- key: et-markets
+  name: Economic Times - Markets
+  kind: rss
+  url: https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms
+  publisher: The Economic Times
+  section: markets
+  weight: 0.95
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-17. Bennett Coleman - headline and link only.'
+- key: ndtv-badminton
+  name: NDTV Sports - Badminton
+  kind: rss
+  url: https://sports.ndtv.com/rss/badminton
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-17'
+- key: ndtv-hockey
+  name: NDTV Sports - Hockey
+  kind: rss
+  url: https://sports.ndtv.com/rss/hockey
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-12'
+- key: ndtv-football
+  name: NDTV Sports - Football
+  kind: rss
+  url: https://sports.ndtv.com/rss/football
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-20'
+- key: ndtv-tennis
+  name: NDTV Sports - Tennis
+  kind: rss
+  url: https://sports.ndtv.com/rss/tennis
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-16'
+- key: ndtv-kabaddi
+  name: NDTV Sports - Kabaddi
+  kind: rss
+  url: https://sports.ndtv.com/rss/kabaddi
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, newest 2026-10-31 - a quiet season'
+- key: ndtv-athletics
+  name: NDTV Sports - Athletics
+  kind: rss
+  url: https://sports.ndtv.com/rss/athletics
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-19'
+- key: ndtv-chess
+  name: NDTV Sports - Chess
+  kind: rss
+  url: https://sports.ndtv.com/rss/chess
+  publisher: NDTV Sports
+  section: sport
+  weight: 1.0
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-18'
+- key: bbc-sport-football
+  name: BBC Sport - Football
+  kind: rss
+  url: https://feeds.bbci.co.uk/sport/football/rss.xml
+  publisher: BBC Sport
+  section: sport
+  weight: 0.8
+  rights: headline_link
+  notes: 'verified 2026-12-20: live, items dated 2026-12-19'
+- key: sportstar
+  name: Sportstar
+  kind: rss
+  url: https://sportstar.thehindu.com/feeder/default.rss
+  publisher: Sportstar
+  section: sport
+  weight: 1.0
+  rights: excerpt
+  notes: 'verified 2026-12-20: live, 60 items, dated 2026-12-20'
