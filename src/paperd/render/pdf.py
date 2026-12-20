@@ -396,7 +396,15 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             # what left pages ending two-thirds down.
             c.setFont(fonts["sans_label"].name, 6.5)
             c.setFillColor(HexColor("#8a8a8a"))
-            c.drawString(x, y - 9, "\u25a1 photograph not available")
+            # The box mark is DRAWN, not typed. No shipped face has U+25A1 WHITE
+            # SQUARE, so setting it put a blank glyph on the page for every held
+            # picture - 19 characters in one edition, reported as "drawn with no
+            # glyph". A mark that is a shape should be a shape.
+            c.setStrokeColor(HexColor("#8a8a8a"))
+            c.setLineWidth(0.4)
+            c.rect(x, y - 11.5, 5.5, 5.5, stroke=1, fill=0)
+            c.drawString(x + 9, y - 9,
+                         _printable("photograph not available", fonts["sans_label"]))
             c.setFillColor(black)
             y -= 14
             photo_height = 0.0

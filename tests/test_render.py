@@ -454,3 +454,41 @@ def test_a_short_edition_says_so_in_the_folio(tmp_path):
     text = pymupdf.open(out)[0].get_text()
     assert "SHORT EDITION" in text
     assert "78%" in text and "90%" in text
+
+
+def test_every_hard_coded_string_can_be_drawn(tmp_path):
+    """A literal with no glyph prints a blank, and nothing notices but this.
+
+    "\\u25a1 photograph not available" was set in the sans face. No shipped face has
+    U+25A1 WHITE SQUARE, so every held picture put a blank glyph on the page - 19
+    characters in one edition, reported as "drawn with no glyph". The mark is now
+    drawn as a rectangle, and this test renders every hard-coded string the renderer
+    can reach so the next one is caught here rather than in CI.
+    """
+    import pymupdf
+
+    box = {"story_id": 1, "slot": "s1", "cols": 3, "ci": 24.0, "kind": "standard",
+           "headline": "A story", "size": 18, "lines": ["A story"],
+           "devices": ["pullquote"], "words": 240, "text": "Some copy. And more.",
+           "image_path": "/nonexistent/photo.jpg",       # forces the held-picture note
+           "continues_from": 1, "continues_to": 3}
+    model = {"pages": [{"page": 1, "section": "front", "folio": "New Delhi \u00b7 FRONT \u00b7 1",
+                        "colour": "#111", "boxes": [box]}]}
+    out = tmp_path / "literals.pdf"
+    render(model, out)
+    text = pymupdf.open(out)[0].get_text()
+    assert "\x00" not in text, "a hard-coded string was drawn with no glyph"
+
+
+def test_the_held_picture_note_prints_its_words(tmp_path):
+    """The note says what happened; the mark beside it is drawn, not typed."""
+    import pymupdf
+
+    box = {"story_id": 1, "slot": "s1", "cols": 3, "ci": 20.0, "kind": "standard",
+           "headline": "A story", "size": 18, "lines": ["A story"], "devices": [],
+           "words": 200, "text": "Some copy.", "image_path": "/nonexistent/p.jpg"}
+    model = {"pages": [{"page": 1, "section": "front", "folio": "F", "colour": "#111",
+                        "boxes": [box]}]}
+    out = tmp_path / "held.pdf"
+    render(model, out)
+    assert "photograph not available" in pymupdf.open(out)[0].get_text()
