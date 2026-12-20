@@ -1869,3 +1869,29 @@ sources:
   weight: 1.0
   rights: excerpt
   notes: 'verified 2026-12-20: live, 60 items, dated 2026-12-20'
+- key: moneycontrol-markets
+  name: Moneycontrol - Markets
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Amoneycontrol.com%20markets&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Moneycontrol
+  section: markets
+  weight: 0.9
+  rights: headline_link
+  notes: 'verified 2026-12-20: Moneycontrol has retired RSS. All eight feeds on their list are dead -
+    latestnews, economy, marketreports and internationalmarkets are frozen at 2024-04-23, iponews, buzzingstocks
+    and brokeragerecos return a login-consent page instead of XML, marketoutlook returns nothing, and
+    moneycontrol.com/news/rss itself says ''No Content is Available''. Read through Google News: 100 items,
+    current. Network18 - headline and link only.'
+  options:
+    resolve_urls: 5
+- key: moneycontrol-news
+  name: Moneycontrol - News
+  kind: google_news
+  url: https://news.google.com/rss/search?q=site%3Amoneycontrol.com&hl=en-IN&gl=IN&ceid=IN:en
+  publisher: Moneycontrol
+  section: business
+  weight: 0.9
+  rights: headline_link
+  notes: 'verified 2026-12-20: 100 items, newest 2026-12-16'
+  options:
+    resolve_urls: 5
