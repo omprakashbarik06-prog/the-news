@@ -1103,6 +1103,20 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _planned_pages() -> list[dict]:
+    """The page plan as written in config/pages.yaml."""
+    import yaml
+
+    from paperd.settings import settings
+
+    try:
+        data = yaml.safe_load((settings.config_dir / "pages.yaml").read_text(
+            encoding="utf-8")) or {}
+    except Exception:
+        return []
+    return list(data.get("pages") or [])
+
+
 def _plan_is_fixed() -> bool:
     """True when config/pages.yaml fixes the page count."""
     import yaml
@@ -1174,7 +1188,9 @@ def cmd_edition(args: argparse.Namespace) -> int:
     # dropping it renumbers the paper and breaks the promise of the page count.
     if _plan_is_fixed():
         os.environ.pop("PAPERD_TRIM_FILL", None)
-        print("  fixed plan: 15 pages are printed as written, fill is reported not trimmed")
+        planned = len(_planned_pages())
+        print(f"  fixed plan: {planned} pages are printed as written, "
+              f"fill is reported not trimmed")
     else:
         os.environ["PAPERD_TRIM_FILL"] = f"{dense_fill:.1f}"
     hard_floor = max(40, int(getattr(args, "min_words", None) or 60))
@@ -1290,9 +1306,9 @@ def cmd_edition(args: argparse.Namespace) -> int:
     short = load_model(model_path)
     label = {"fill": round(chosen_fill, 1), "target": round(target, 1),
              "pages": chosen_pages}
+    # the model records that the morning was thin - the run reports it - but the pages
+    # do not carry it. A folio is a section and a number, not a production report.
     short["short_edition"] = label
-    for page in short.get("pages") or []:
-        page["short_edition"] = label
     model_path.write_text(json.dumps(short, indent=2, ensure_ascii=False),
                           encoding="utf-8")
     render(short, pdf_path)

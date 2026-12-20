@@ -438,22 +438,33 @@ def test_no_field_can_be_drawn_without_a_glyph(tmp_path):
     assert "\x00" not in text, "a character was drawn with no glyph"
 
 
-def test_a_short_edition_says_so_in_the_folio(tmp_path):
-    """A thin morning publishes, but it tells the reader."""
+def test_a_short_edition_does_not_print_its_production_report(tmp_path):
+    """The folio is a section and a number, not a report on the morning.
+
+    A short edition used to print "SHORT EDITION 77% of 90%" beside the page number on
+    every page. Honest, and ugly: the reader is not the audience for the fill figure.
+    The run still reports it; the pages do not.
+    """
     import pymupdf
 
-    label = {"fill": 78.3, "target": 90.0, "pages": 29}
-    model = {"pages": [{"page": 1, "section": "front", "folio": "New Delhi \u00b7 FRONT \u00b7 1",
+    from paperd.render.pdf import render
+
+    label = {"fill": 77.0, "target": 90.0, "pages": 16}
+    model = {"pages": [{"page": 3, "section": "states",
+                        "folio": "Bhubaneswar \u00b7 STATES \u00b7 3",
                         "colour": "#111", "short_edition": label,
                         "boxes": [{"story_id": 1, "slot": "s1", "cols": 2, "ci": 10.0,
-                                   "kind": "standard", "headline": "A story", "size": 18,
-                                   "lines": ["A story"], "devices": [], "words": 120,
-                                   "text": "Some copy here."}]}]}
+                                   "kind": "standard", "headline": "A story",
+                                   "size": 18, "lines": ["A story"], "devices": [],
+                                   "words": 80, "text": "Copy that is long enough. " * 8,
+                                   "section": "states", "x_in": 0.0, "y_in": 0.0,
+                                   "depth_in": 6.0}]}]}
     out = tmp_path / "short.pdf"
     render(model, out)
+
     text = pymupdf.open(out)[0].get_text()
-    assert "SHORT EDITION" in text
-    assert "78%" in text and "90%" in text
+    assert "SHORT EDITION" not in text, "the production report is on the page"
+    assert "STATES" in text, "the folio itself must still print"
 
 
 def test_every_hard_coded_string_can_be_drawn(tmp_path):

@@ -171,16 +171,14 @@ def _draw_empty_page(c, page: dict, design, fonts) -> None:
 
 
 def _folio_text(page: dict) -> str:
-    """The folio, plus a label when the paper is short.
+    """The folio. Nothing else.
 
-    A thin morning publishes, but it says so. The reader is told the pages carry less
-    than the target rather than being left to notice the white space.
+    A short edition used to print "SHORT EDITION 77% of 90%" beside the page number on
+    every page. It was honest and it was ugly: a reader wants the section and the page,
+    not the production report. Whether the morning was thin is a fact about the run, and
+    it stays in the run's own output where it belongs.
     """
-    folio = page.get("folio", "") or ""
-    short = page.get("short_edition")
-    if short:
-        return f"{folio}  ·  SHORT EDITION {short.get('fill', 0):.0f}% of {short.get('target', 0):.0f}%"
-    return folio
+    return page.get("folio", "") or ""
 
 
 def _printable(text: str, face) -> str:
