@@ -108,6 +108,10 @@ class RunReport:
     articles_new: int = 0
     duplicates_skipped: int = 0
     bodies_fetched: int = 0
+    #: URLs robots.txt told us to leave alone. The counter existed on the fetcher and
+    #: nothing ever read it, so a run could quietly lose pictures - or a whole source -
+    #: and the only way to find out was to grep the log by hand.
+    blocked_by_robots: int = 0
     per_source: list[SourceResult] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -115,4 +119,6 @@ class RunReport:
             f"sources={self.sources_total} failed={self.sources_failed} "
             f"seen={self.items_seen} new={self.articles_new} "
             f"dups={self.duplicates_skipped} bodies={self.bodies_fetched}"
+            + (f" robots-blocked={self.blocked_by_robots}"
+               if self.blocked_by_robots else "")
         )

@@ -126,8 +126,15 @@ class IngestPipeline:
                 report.articles_new += result.articles_new
                 report.duplicates_skipped += result.duplicates
                 report.bodies_fetched += result.bodies_fetched
-                # the fetcher has counted these all along; nothing read the number
-                report.blocked_by_robots = self.fetcher.blocked_by_robots
+                # The fetcher has counted these all along; nothing read the number.
+                # Set defensively: RunReport is a slotted dataclass, so a build whose
+                # contracts.py predates this counter would raise AttributeError and
+                # take the whole ingest down over a statistic. A missing field costs a
+                # number in the summary; it must never cost the run.
+                try:
+                    report.blocked_by_robots = self.fetcher.blocked_by_robots
+                except AttributeError:
+                    pass
                 if result.status == "failed":
                     report.sources_failed += 1
                 log.info(
