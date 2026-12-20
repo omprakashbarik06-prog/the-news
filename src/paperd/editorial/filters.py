@@ -8,6 +8,7 @@ gone on, and a scored-then-dropped story makes the rejection list lie about why.
 
 from __future__ import annotations
 
+from paperd.language import looks_english
 import datetime as dt
 import re
 from dataclasses import dataclass
@@ -52,6 +53,9 @@ class Candidate:
     story_id: int
     headline: str = ""
     summary: str = ""
+    #: the first part of the body, for the language test. A feed can carry an English
+    #: headline over copy in another language; the body is what settles it.
+    body_text: str = ""
     body_words: int = 0
     #: True when the article actually carries body text. A word count alone is not
     #: enough: premium feeds publish a dek and no body, and the count follows the dek.
@@ -85,8 +89,16 @@ def why_unprintable(candidate: Candidate, *, suppressed: list[str] | None = None
         return "body_too_short", f"{candidate.body_words} words, floor {min_words}"
     if candidate.published_at is None:
         return "no_publication_date", ""
-    if (candidate.language or "en").lower() not in ("en", "en-in", "english"):
-        return "language_not_english", str(candidate.language)
+    declared = (candidate.language or "en").lower()
+    if declared not in ("en", "en-in", "english"):
+        return "language_not_english", f"declared {candidate.language}"
+
+    # The feed's word is not evidence. A source configured as English stamps every item
+    # it carries as English, and one edition printed a Finnish article and a Portuguese
+    # one across the top of page 10 on that basis. Look at the copy.
+    sample = f"{candidate.headline} {candidate.summary} {candidate.body_text[:1200]}"
+    if not looks_english(sample):
+        return "language_not_english", f"the copy is not English (declared {declared})"
 
     haystack = f"{candidate.headline} {candidate.summary}"
     for pattern in COMMERCIAL_RE:

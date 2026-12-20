@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from paperd.ingest.adapters import get_adapter
+from paperd.language import language_of
 from paperd.contracts import ExtractedBody, RawItem, RunReport, SourceResult, SourceSpec
 from paperd.cluster.simhash import (
     is_near_duplicate,
@@ -125,6 +126,8 @@ class IngestPipeline:
                 report.articles_new += result.articles_new
                 report.duplicates_skipped += result.duplicates
                 report.bodies_fetched += result.bodies_fetched
+                # the fetcher has counted these all along; nothing read the number
+                report.blocked_by_robots = self.fetcher.blocked_by_robots
                 if result.status == "failed":
                     report.sources_failed += 1
                 log.info(
@@ -471,7 +474,10 @@ class IngestPipeline:
             section=classification.section,
             section_confidence=classification.confidence,
             topics=classification.topics,
-            language=item.language or spec.language,
+            # Not the feed's claim: the feed's language is a statement about the
+            # channel, not about this article. A Finnish piece carried by an
+            # English-configured source was stored as "en" and printed.
+            language=language_of(item.title or "", item.summary or ""),
             rights=spec.rights,
             lane=spec.lane,
             personal_use=(spec.rights == "personal_only"),
