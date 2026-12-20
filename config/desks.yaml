@@ -36,36 +36,43 @@ sections:
     - bill
     - ordinance
   city:
-    label: City
-    # Civic news, as distinct from Delhi politics (the delhi desk) and state politics
-    # (the states desk). Without this desk no article was ever classified as city, so
-    # the two city pages in the plan had nothing to print.
-    priority: 1.35
+    label: Bhubaneswar
+    priority: 1.45
     keywords:
-      - municipal
-      - mcd
-      - ndmc
-      - civic body
-      - mayor
-      - ward
-      - metro
-      - dmrc
-      - traffic police
-      - pothole
-      - water supply
-      - power cut
-      - sewage
-      - drainage
-      - garbage
-      - sanitation
-      - road widening
-      - flyover
-      - encroachment
-      - building collapse
-      - fire brigade
-      - rwa
-      - residents welfare
-
+    - bhubaneswar
+    - bmc
+    - bhubaneswar municipal corporation
+    - bda
+    - bhubaneswar development authority
+    - smart city
+    - ekamra
+    - master canteen
+    - saheed nagar
+    - jaydev vihar
+    - patia
+    - chandrasekharpur
+    - rasulgarh
+    - nayapalli
+    - khandagiri
+    - old town
+    - lingaraj
+    - municipal
+    - ward
+    - mayor
+    - civic body
+    - encroachment
+    - pothole
+    - road widening
+    - flyover
+    - drainage
+    - sewage
+    - water supply
+    - power cut
+    - garbage
+    - sanitation
+    - traffic police
+    - city police
+    - commissionerate police
   courts:
     label: Courts
     priority: 1.4
@@ -571,7 +578,7 @@ editorial:
     opinion: 48
     editorial: 48
   locale:
-    home_state: delhi
+    home_state: odisha
     national: 1.0
     home_state_score: 0.9
     world: 0.7

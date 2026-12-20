@@ -36,7 +36,7 @@ DEFAULT_WEIGHTS = {"authority": 0.30, "recency": 0.20, "prominence": 0.15,
                    "locale": 0.15, "novelty": 0.10, "desk_fit": 0.10}
 DEFAULT_TAU = {"news": 8.0, "features": 48.0, "opinion": 48.0, "editorial": 48.0}
 DEFAULT_LOCALE = {"national": 1.0, "home_state_score": 0.9, "world": 0.7,
-                  "foreign_domestic": 0.5, "home_state": "delhi"}
+                  "foreign_domestic": 0.5, "home_state": "odisha"}
 DEFAULT_PENALTIES = {"short_body": 0.15, "short_body_words": 400, "press_release": 0.30,
                      "opinion_headline_in_news": 0.25, "paywalled_full_text": 0.50}
 

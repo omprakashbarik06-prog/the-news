@@ -95,12 +95,11 @@ pages:
   - 5
   visual: columnists, analysis, explainers
 - page: 6
-  name: City
+  name: Bhubaneswar
   section: city
-  desks: &id001
+  desks:
   - city
-  - states
-  - delhi
+  - odisha
   net_ci: 142
   items: 12
   slots:
@@ -116,11 +115,13 @@ pages:
   - 6
   - 5
   - 5
-  visual: 'civic news: infrastructure, municipal, crime, courts'
+  visual: BMC, roads, drainage, water, traffic, city police, local courts
 - page: 7
-  name: City & Region
-  section: city
-  desks: *id001
+  name: Odisha
+  section: odisha
+  desks:
+  - odisha
+  - states
   net_ci: 142
   items: 12
   slots:
@@ -136,7 +137,7 @@ pages:
   - 6
   - 5
   - 5
-  visual: more city and regional coverage, education, health
+  visual: Cuttack, Puri, Rourkela, Sambalpur, Berhampur; education, health, tribal, weather
 - page: 8
   name: Courts
   section: courts

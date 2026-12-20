@@ -146,7 +146,7 @@ def test_every_page_carries_its_section_colour_and_folio():
     page = compose_page(5, "world", [_copy(1, "EU agrees a new budget", "world", 20)])
     assert page.colour == SECTION_COLOUR["world"]
     # Appendix B: identify the edition first, then the section, then the page
-    assert page.folio == "New Delhi \u00b7 WORLD \u00b7 5"
+    assert page.folio == "Bhubaneswar \u00b7 WORLD \u00b7 5"
 
 
 def test_the_front_page_lead_sets_bigger_than_an_inner_page_lead():
