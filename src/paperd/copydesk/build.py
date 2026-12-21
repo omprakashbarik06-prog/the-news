@@ -96,7 +96,10 @@ def build(session: Session, *, edition_date: dt.date | None = None,
     report = CopyReport(dry_run=dry_run)
     style = load_style()
     fit_cfg = style.get("fit", {})
-    wpc = int(fit_cfg.get("words_per_column_inch", 35))
+    from paperd.layout.grid import wpc as _wpc
+
+    # measured from the type, not a number carried over from another page size
+    wpc = int(fit_cfg.get("words_per_column_inch") or _wpc())
 
     query = (
         select(PlanSlot, Story, Article)

@@ -69,14 +69,27 @@ class Grid:
 DEFAULT_GRID = Grid()
 
 
+def wpc() -> int:
+    """Words to the column-inch, as a whole number, for every stage that needs it.
+
+    Editorial sizing, copydesk fitting and layout estimation all ask this. They used to
+    each carry their own default of 35 - a figure from a different page size - which made
+    every story look 50 per cent shorter than it sets and every box over-reserve its
+    space. There is one answer and it comes from the type.
+    """
+    return int(round(words_per_column_inch()))
+
+
 def words_per_column_inch(measure_in: float = MEASURE_IN, size: float = 9.0,
                           leading: float = 11.0) -> float:
     """How many words one column-inch actually holds at this measure and type size.
 
-    Spec Appendix B's 35 assumes its own 1.83 in column. At this broadsheet's 1.60 in
-    measure a line carries about 2.8 words and an inch of column is 6.55 lines, so a
-    column-inch holds about 18 - not 35. Using the wrong figure made every box overrun,
-    which is what the measure stage caught.
+    Spec Appendix B's 35 assumes its own 1.83 in column, and the 18 this docstring used
+    to quote came from the 1.19 in A3 measure this paper no longer uses - a stale number
+    that a review then read as the truth. Neither is right for the broadsheet. Measured
+    at the type actually set: 23.3 words to the column-inch at a 1.60 in measure and
+    9/11 type. This function is the only place that number comes from; nothing else may
+    hard-code a guess at it.
     """
     from reportlab.pdfbase.pdfmetrics import stringWidth
 

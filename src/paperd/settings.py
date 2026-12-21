@@ -64,6 +64,17 @@ class Settings:
             "TheNewsBot/0.1 (+https://github.com/omprakashbarik06-prog/the-news)",
         )
     )
+    #: Used only after a publisher's firewall refuses the bot user-agent. The feed is
+    #: public and robots.txt has already been checked; some WAFs simply will not serve
+    #: anything that does not look like a browser. Set PAPERD_BROWSER_UA="" to disable
+    #: the retry and let the source fail instead.
+    browser_user_agent: str = field(
+        default_factory=lambda: _env_str(
+            "PAPERD_BROWSER_UA",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+        )
+    )
     request_timeout: float = field(default_factory=lambda: _env_float("PAPERD_REQUEST_TIMEOUT", 20.0))
     max_retries: int = field(default_factory=lambda: _env_int("PAPERD_MAX_RETRIES", 3))
     concurrency: int = field(default_factory=lambda: _env_int("PAPERD_CONCURRENCY", 12))

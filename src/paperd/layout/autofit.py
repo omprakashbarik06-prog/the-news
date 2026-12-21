@@ -18,6 +18,7 @@ undone, so the handler cannot make a page worse in the name of making it fuller.
 
 from __future__ import annotations
 
+from paperd.layout.compose import FRAME_CI_PER_COLUMN
 import math
 from dataclasses import dataclass, field
 
@@ -177,9 +178,36 @@ def finalise_pages(pages: list[dict], design, *, fixed: bool = False) -> dict:
 
 
 def _page_fill(page: dict, design) -> float:
-    """Worst box fill on the page: a page is only as full as its emptiest column."""
-    fills = [measure_box(b, design).fill for b in page.get("boxes") or []]
-    return min(fills) if fills else 0.0
+    """How far down the page its columns run, as a share of the frame.
+
+    This used to return the worst BOX fill on the page, which is a different question
+    and a misleading one. A page with a lead running to the foot and a short brief in
+    one column is a full page with an empty gap; the old measure called it the brief's
+    fill, and autofit then pulled stories from the next page to raise a number that
+    adding stories could not move - the brief stayed short whatever arrived.
+
+    A page is full when its columns reach the foot. So: for each of the eight columns,
+    find the deepest box covering it, and report the deepest column against the frame.
+    """
+    boxes = page.get("boxes") or []
+    if not boxes:
+        return 0.0
+    grid = int(design.get("columns") or 8) if isinstance(design, dict) else 8
+    frame = float(FRAME_CI_PER_COLUMN)
+    depths = [0.0] * grid
+    for box in boxes:
+        cols = max(1, int(box.get("cols") or 1))
+        x_in = float(box.get("x_in", -1))
+        # an unplaced box has no column yet; fall back to its own depth
+        first = int(round(x_in / _COLUMN_PITCH_IN)) if x_in >= 0 else 0
+        depth = float(box.get("ci") or 0) / cols
+        for c in range(first, min(grid, first + cols)):
+            depths[c] = max(depths[c], depth)
+    return min(max(depths) / frame, 1.0) if frame else 0.0
+
+
+#: Column width plus gutter, in inches - the pitch between column left edges.
+_COLUMN_PITCH_IN = 1.60
 
 
 def _page_depth_in(page: dict) -> float:
@@ -220,7 +248,6 @@ def _place_picture(box: dict, design, depth_in: float) -> float:
     height = round(min(natural, cap), 2)
     # the box has to survive the picture: copy depth plus picture must fit a page,
     # or the picture pushes the last paragraph off the bottom
-    from paperd.layout.compose import FRAME_CI_PER_COLUMN
 
     copy_depth = float(box.get("ci") or 0) / max(1, int(box.get("cols") or 1))
     room = FRAME_CI_PER_COLUMN - copy_depth

@@ -144,9 +144,13 @@ def gate(model: dict, design, *, strict: bool = False) -> GateReport:
             m = measure_box(box, design)
             fills.append(m.fill)
 
-            # copy that did not fit is a story the reader does not get to finish
+            # Copy that did not fit is a story the reader does not get to finish, and
+            # a page can look full precisely BECAUSE the renderer set more than the box
+            # holds. It was a quality note; one edition shipped 103 boxes of it. A
+            # newspaper that silently cuts its own sentences is not a newspaper with a
+            # fill problem, it is a broken one.
             if m.overflow_pt > 2:
-                report.add("clipped copy", QUALITY,
+                report.add("clipped copy", BLOCKER,
                            f"{box.get('headline', '')[:40]!r} loses "
                            f"{m.overflow_pt / 72:.1f} in of type", number)
 

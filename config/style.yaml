@@ -35,7 +35,8 @@ paragraphs:
   max_words: 90            # split at a sentence boundary above this
 
 fit:
-  words_per_column_inch: 35
+  # words per column-inch is measured from the type by layout/grid.wpc();
+  # set it here only to override that, never to guess
   tolerance: 0.05          # target +/- 5 percent before the cut ladder starts
   overflow_accept: 0.03    # final rung: accept 3 percent and let the composer absorb it
   protect_first: 2         # the first two paragraphs are the story

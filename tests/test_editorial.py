@@ -179,9 +179,13 @@ def test_slots_are_sized_to_the_story_not_the_template():
     brief = cand(2, 0.8, source="toi")
     brief.body_words = 180
 
-    # no ceiling: the copy is never trimmed, so the slot must hold the story
-    assert slot_ci(long_story, sizing={"mode": "story"}) == 40.0
-    assert slot_ci(brief, sizing={"mode": "story", "min_ci": 4}) == 5.1
+    # no ceiling: the copy is never trimmed, so the slot must hold the story - and it
+    # must be measured with the words a column-inch actually holds, not the 35 this
+    # test used to pin. 1400 words at 35 was 40 inches; at the measured 23 it is 61.
+    from paperd.layout.grid import wpc
+
+    assert slot_ci(long_story, sizing={"mode": "story"}) == round(1400 / wpc(), 1)
+    assert slot_ci(brief, sizing={"mode": "story", "min_ci": 4}) == round(180 / wpc(), 1)
 
 
 def test_a_story_longer_than_a_page_is_placed_not_rejected():
@@ -196,7 +200,13 @@ def test_a_story_longer_than_a_page_is_placed_not_rejected():
     plan = allocate([long_story], PAGES, now=NOW)
 
     assert [p.story_id for p in plan.placements] == [1], "the story must run"
-    assert plan.placements[0].target_ci > PAGES[0]["net_ci"]
+    # The page holds what it holds; the rest is spill, carried to the next page.
+    # This used to assert target_ci > net_ci - the whole story's size recorded against
+    # a page that cannot hold it, which is what the renderer then clipped.
+    first = plan.placements[0]
+    assert first.target_ci <= PAGES[0]["net_ci"], "a page cannot hold more than it has"
+    assert first.spill_ci > 0, "the rest of the story must be carried, not dropped"
+    assert first.target_ci + first.spill_ci > PAGES[0]["net_ci"]
     assert not any(r.reason == "longer_than_a_page" for r in plan.rejections)
     assert plan.continuations, "the spill must be reported"
     assert plan.pages_required > 1, "a 113-inch story cannot fit on one page"

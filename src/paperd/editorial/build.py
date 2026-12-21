@@ -129,7 +129,10 @@ def load_sizing() -> tuple[dict, int]:
     """The slot-sizing policy and the words-per-column-inch figure."""
     path = settings.config_dir / "pages.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return data.get("sizing") or {}, int(data.get("words_per_column_inch", 35))
+    # the config may override, but the fallback is measured, never assumed
+    from paperd.layout.grid import wpc
+
+    return data.get("sizing") or {}, int(data.get("words_per_column_inch") or wpc())
 
 
 def load_policy() -> dict:

@@ -71,14 +71,17 @@ def test_an_empty_page_is_refused():
     assert any(f.check == "empty page" for f in report.blockers)
 
 
-def test_clipped_copy_is_quality_not_a_blocker():
-    """A page that loses the end of a story is poor, not wrong: it still ships."""
+def test_clipped_copy_blocks_publication():
+    """A story the reader cannot finish is not a quality note.
+
+    It was one, and one edition shipped 103 boxes of it. Worse, a page can look full
+    precisely BECAUSE the renderer set more type than the box holds - so clipping was
+    flattering the fill figure it was being judged by.
+    """
     report = gate({"pages": [page(boxes=[box(ci=4.0, cols=2)])]}, DESIGN)
-    assert any(f.check == "clipped copy" and f.severity == QUALITY
+    assert any(f.check == "clipped copy" and f.severity == BLOCKER
                for f in report.findings)
-    assert report.passed, "quality findings must not block an experimental edition"
-    assert not gate({"pages": [page(boxes=[box(ci=4.0, cols=2)])]}, DESIGN,
-                    strict=True).passed, "but --strict must refuse it"
+    assert not report.passed, "clipped copy must stop the edition"
 
 
 def test_a_brief_headline_is_judged_against_its_own_ladder():

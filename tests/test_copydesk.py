@@ -137,9 +137,11 @@ def test_copy_is_cut_to_the_slot_and_keeps_its_ends():
     tail = ["The ministry will review progress in March and publish a scorecard."]
     body = base + middle + tail
 
-    out = fit(body, 8, preserve=False)   # 8 ci x 35 = 280 words, cut ladder on
-    assert out.target_words == 280
-    assert abs(out.words - 280) / 280 <= 0.15
+    from paperd.layout.grid import wpc
+
+    out = fit(body, 8, preserve=False)   # 8 ci at the measured words-per-inch
+    assert out.target_words == 8 * wpc()
+    assert abs(out.words - out.target_words) / out.target_words <= 0.15
     assert out.paragraphs[0] == base[0]
     assert out.paragraphs[-1] == tail[0], "a closing decision must survive the cuts"
     assert "paragraph" in out.cuts

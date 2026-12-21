@@ -90,9 +90,13 @@ def _protected_indexes(paragraphs: list[str], protect_first: int = 2) -> set[int
 
 
 def fit(paragraphs: list[str], target_ci: float, *,
-        words_per_column_inch: int = 35, tolerance: float = 0.05,
+        words_per_column_inch: int = 0, tolerance: float = 0.05,
         overflow_accept: float = 0.03, protect_first: int = 2,
         reserve: list[str] | None = None, preserve: bool = True) -> Fitted:
+    from paperd.layout.grid import wpc
+
+    if not words_per_column_inch:
+        words_per_column_inch = wpc()
     """Fit the copy to the slot.
 
     ``preserve=True`` is the default: the story keeps every word it came with, and

@@ -85,6 +85,9 @@ class Placement:
     score: float
     above_fold: bool = False
     page_section: str = ""  # the section the page carries
+    #: column-inches of this story that run on to the next page. target_ci is what the
+    #: page holds; this is the rest, and the page count needs both.
+    spill_ci: float = 0.0
 
 
 @dataclass(slots=True)
@@ -134,7 +137,7 @@ def _eligible(candidate: Candidate, page: dict) -> bool:
 DEFAULT_SIZING = {"mode": "story", "min_ci": 4, "max_ci": 26, "lead_ci": 20}
 
 
-def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 35,
+def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 0,
             sizing: dict | None = None, is_lead: bool = False) -> float:
     """The column inches this story needs, within the template's bounds.
 
@@ -146,6 +149,10 @@ def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 35,
     cfg = {**DEFAULT_SIZING, **(sizing or {})}
     if cfg.get("mode") != "story":
         return 0.0                      # caller keeps the template's fixed slots
+    if not words_per_column_inch:
+        from paperd.layout.grid import wpc
+
+        words_per_column_inch = wpc()
     need = candidate.body_words / max(words_per_column_inch, 1)
     # No ceiling. The copy is never trimmed, so the slot has to be able to hold
     # the story; a story longer than a whole page is dropped with a reason rather
@@ -156,7 +163,7 @@ def slot_ci(candidate: Candidate, *, words_per_column_inch: int = 35,
 def allocate(candidates: list[Candidate], pages: list[dict], *,
              now: dt.datetime, policy: dict | None = None,
              local_search_iterations: int = 200, sizing: dict | None = None,
-             words_per_column_inch: int = 35) -> Plan:
+             words_per_column_inch: int = 0) -> Plan:
     """Greedy by score per column inch, then local search. Returns a plan."""
     policy = policy or {}
     front_cfg = {**DEFAULT_FRONT, **(policy.get("front_page") or {})}
@@ -234,12 +241,25 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
             ci_used = sized or float(ci)
             remaining = page_capacity - sum(
                 p.target_ci for p in plan.placements if p.page == page_no)
-            if ci_used > remaining > 0:
+            if remaining <= 0:
+                # The page is full. Placing here would put 300 column-inches of copy
+                # on a 152-inch page, which is what the renderer then clips - 56 boxes
+                # of it in one edition. The story goes to the next page instead.
+                continue
+            best = max(pool, key=lambda c: (c.score / max(ci_used, 1.0), c.score, -c.story_id))
+
+            # The placement records what THIS page holds, not what the whole story
+            # needs. Storing the full size made every page look two to four times its
+            # physical capacity and every box overrun its own slot, which the renderer
+            # then clipped. What does not fit is spill, and the page count adds it back.
+            spill = 0.0
+            if ci_used > remaining:
                 spill = ci_used - remaining
                 plan.overflow[page_no] = plan.overflow.get(page_no, 0.0) + spill
                 plan.continuations.append(
-                    f"p{page_no} s{slot_index}: {best_hint.headline[:44]} carries "
+                    f"p{page_no} s{slot_index}: {best.headline[:44]} carries "
                     f"{spill:.1f} ci onto the next page")
+                ci_used = remaining
 
             best = max(pool, key=lambda c: (c.score / max(ci_used, 1.0), c.score, -c.story_id))
             used.add(best.story_id)
@@ -251,6 +271,7 @@ def allocate(candidates: list[Candidate], pages: list[dict], *,
                 section=best.section, target_ci=float(ci_used), score=best.score,
                 above_fold=above_fold,
                 page_section=str(page.get("section") or ""),
+                spill_ci=float(spill),
             ))
             plan.total_score += best.score
             plan.ci_used += float(ci_used)
@@ -348,10 +369,11 @@ def _pages_needed(plan: Plan, pages: list[dict]) -> int:
     for placement in sorted(plan.placements, key=lambda p: (p.page, p.slot)):
         capacity = by_page.get(placement.page, spare)
         room = capacity - used_in_page
-        if placement.target_ci <= room:
-            used_in_page += placement.target_ci
+        need = float(placement.target_ci) + float(getattr(placement, "spill_ci", 0.0))
+        if need <= room:
+            used_in_page += need
         else:
-            left = placement.target_ci - max(0.0, room)
+            left = need - max(0.0, room)
             used_pages += 1
             used_in_page = 0.0
             while left > capacity:
