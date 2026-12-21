@@ -204,6 +204,8 @@ class Fetcher:
                     response = await self._client.get(
                         url, headers=req_headers, follow_redirects=follow_redirects
                     )
+            except httpx.TooManyRedirects as exc:
+                raise FetchError(url, "too many redirects", None, kind="http") from exc
             except httpx.ConnectError as exc:
                 # A refused tunnel, a dead host or a DNS failure will not fix
                 # itself within this run - fail fast and let the next scheduled

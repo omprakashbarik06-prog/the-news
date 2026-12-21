@@ -96,6 +96,30 @@ async def test_missing_robots_txt_means_allowed(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_redirect_loop_for_article_does_not_abort_ingest(db_url):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/feed":
+            return httpx.Response(
+                200,
+                text=feed_xml("A story with a redirect loop", "https://example.in/loop"),
+            )
+        return httpx.Response(302, headers={"location": str(request.url)})
+
+    fetcher, settings = make_fetcher(handler)
+    with session_scope(db_url) as session:
+        report = await IngestPipeline(session, fetcher=fetcher, settings=settings).run([spec()])
+
+    assert report.status == "ok"
+    assert report.articles_new == 1
+    with session_scope(db_url) as session:
+        article = session.scalars(select(Article)).one()
+        assert article.body_status == "unavailable"
+        assert "A dek about Odisha" in article.body_text
+
+
+@pytest.mark.asyncio
 async def test_robots_can_be_switched_off():
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/robots.txt":
