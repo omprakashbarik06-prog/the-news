@@ -43,6 +43,13 @@ COMMERCIAL = [
 ]
 
 CLICKBAIT_RE = [re.compile(p, re.IGNORECASE) for p in CLICKBAIT]
+#: A live blog longer than this is a running file. Below it, a "highlights" headline is
+#: an ordinary report and prints.
+LIVE_BLOG_WORDS = 2500
+LIVE_BLOG_RE = re.compile(r"\blive\s*(?:updates?|blog)\b|\bhighlights\b|\bas it happened\b",
+                          re.IGNORECASE)
+LIVE_BLOG_URL_RE = re.compile(r"/liveblog/|/live-updates?/|/live/", re.IGNORECASE)
+
 COMMERCIAL_RE = [re.compile(p, re.IGNORECASE) for p in COMMERCIAL]
 
 
@@ -99,6 +106,18 @@ def why_unprintable(candidate: Candidate, *, suppressed: list[str] | None = None
     sample = f"{candidate.headline} {candidate.summary} {candidate.body_text[:1200]}"
     if not looks_english(sample):
         return "language_not_english", f"the copy is not English (declared {declared})"
+
+    # A live blog is a running file, not a story. Twelve of them in one corpus came to
+    # 36,000 words - the largest 17,687 - because the page carries every timestamped
+    # update of the day end to end. One such article needs six pages of a fixed
+    # sixteen-page paper, and it blocked twenty other stories from finding a place.
+    #
+    # Only the long ones are refused: a 300-word "highlights" piece is a report and
+    # prints normally. The marker plus the length together say what it is.
+    if candidate.body_words > LIVE_BLOG_WORDS and (
+            LIVE_BLOG_RE.search(candidate.headline or "")
+            or LIVE_BLOG_URL_RE.search(candidate.url or "")):
+        return "live_blog", f"{candidate.body_words} words of running updates"
 
     haystack = f"{candidate.headline} {candidate.summary}"
     for pattern in COMMERCIAL_RE:

@@ -101,12 +101,15 @@ class Page:
     colour: str
     boxes: list[Box] = field(default_factory=list)
     density: float = 0.0
+    #: copy this page could not hold, said out loud rather than printed over the margin
+    note: str = ""
 
     def as_dict(self) -> dict:
         return {
             "page": self.number, "section": self.section,
             "template": self.template, "folio": self.folio, "colour": self.colour,
             "density": round(self.density, 2),
+            **({"note": self.note} if self.note else {}),
             "boxes": [{
                 "story_id": b.story_id, "slot": b.slot, "shape": b.shape,
                 "cols": b.cols, "rows_in": b.rows_in, "ci": round(b.ci, 1),
@@ -274,7 +277,13 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
         furniture_pt += 10 if box.dateline else 0
         furniture_pt += 12 if box.byline else 0
         if text_pt > 0:
-            box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * box.cols
+            # _laid_out_height() is the copy's depth in ONE column. Column-inches for a
+            # span of N columns is that depth times N - plus the furniture, which also
+            # sits at the top of every column. The old formula multiplied the furniture
+            # by the span and left the copy at one column's worth, so every box was
+            # sized at roughly 1/N of what it needed: a two-column box got half its
+            # depth, a six-column lead a sixth. That is what the renderer clipped.
+            box.ci = (text_pt + furniture_pt) / 72.0 * box.cols
 
     # Place the picture BEFORE packing. Adding it afterwards made the box outgrow the
     # row it had already been given, and the renderer clipped the end of the story.
@@ -1182,10 +1191,31 @@ def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
     A page whose slots are thin is still a page. It prints short rather than vanishing,
     and the fill measure says so.
     """
+    grid = grid or DEFAULT_GRID
+    design = design or load_design()
     out: list[Page] = []
     for number in sorted(pages):
         section, copies = pages[number]
-        out.append(compose_page(number, section, copies, grid=grid, design=design))
+        page = compose_page(number, section, copies, grid=grid, design=design)
+
+        # Place the boxes. Without this the page carries copy but no coordinates, and
+        # the renderer falls back to its own shelf packer - which stacks rows, drops
+        # whatever does not fit, and never knows how deep a column has run. That is
+        # what produced nine empty columns, four boxes silently missing from the back
+        # page, and a paper stuck at 82.9 per cent while the composer's own packer sat
+        # unused on the other code path.
+        if page.boxes:
+            packed = _pack_columns(page.boxes, section, number, grid, design)
+            if packed:
+                page.boxes = packed[0].boxes
+                # a fixed page cannot grow: what the packer spilled onto a second
+                # page is copy this page could not hold, and it is reported rather
+                # than quietly printed over the margin
+                spilled = sum(len(p.boxes) for p in packed[1:])
+                if spilled:
+                    page.note = (page.note + "; " if page.note else "") + \
+                        f"{spilled} box(es) did not fit"
+        out.append(page)
     return out
 
 

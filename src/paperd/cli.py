@@ -1131,6 +1131,31 @@ def _plan_is_fixed() -> bool:
     return bool(data.get("fixed"))
 
 
+def cmd_refetch(args: argparse.Namespace) -> int:
+    """Fetch again the bodies an older build cut short.
+
+    The extractor capped JSON-LD articles at 1,000 characters for a while. The cap is
+    fixed; the rows it wrote are not. This finds them by their exact signature - a
+    char_count of 1,000 on a fetched body - and fetches those pages again.
+    """
+    import asyncio
+
+    from paperd.ingest.refetch import refetch
+
+    with session_scope() as session:
+        report = asyncio.run(refetch(
+            session,
+            edition_date=(dt.date.fromisoformat(args.edition_date)
+                          if args.edition_date else None),
+            limit=args.limit, dry_run=args.dry_run,
+        ))
+    print(f"  refetch: {report.summary()}")
+    if args.dry_run and report.found:
+        print(f"  {report.found} article(s) carry the old 1,000-character cap; "
+              f"run without --dry-run to fetch them again")
+    return 0
+
+
 def cmd_widgets(args: argparse.Namespace) -> int:
     """Build the back page's furniture and write it where the layout reads it.
 
@@ -1595,6 +1620,12 @@ def build_parser() -> argparse.ArgumentParser:
     edition.add_argument("--min-words", type=int, default=60,
                          help="the absolute floor. The loop descends towards it each "
                               "round the pool runs out, until --dense-fill is reached")
+    re = sub.add_parser("refetch", help="re-fetch bodies an older build truncated")
+    re.add_argument("--edition-date", default=None)
+    re.add_argument("--limit", type=int, default=None)
+    re.add_argument("--dry-run", action="store_true")
+    re.set_defaults(func=cmd_refetch)
+
     widgets = sub.add_parser("widgets", help="build the back page's furniture")
     widgets.add_argument("--edition-date", default=None)
     widgets.add_argument("--out", default=None,

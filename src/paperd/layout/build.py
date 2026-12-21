@@ -119,8 +119,11 @@ def _fit_to_page(copies: list[StoryCopy]) -> list[StoryCopy]:
             continue
         kept.append(copy)
         running += copy.ci
-    # the widgets go first on the page so the packer does not bury the puzzle
-    return kept + widgets
+    # Widgets go FIRST, not last. The packer places in order and drops what will not
+    # fit; with the furniture at the end the Sudoku, the weather and the markets were
+    # the first things overboard on a page that had run out of room - and they are the
+    # page's promise, not its filler. They sit at the top of the back page instead.
+    return widgets + kept
 
 
 def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
