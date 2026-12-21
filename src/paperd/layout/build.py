@@ -141,7 +141,16 @@ def _back_page_copies(edition_date, session=None) -> list[StoryCopy]:
 
     from paperd.settings import settings
 
-    day = edition_date if isinstance(edition_date, dt.date) else dt.date.today()
+    # datetime subclasses date, so `isinstance(x, dt.date)` is true for both - and
+    # .isoformat() on a datetime appends a time. The freshness check then compared
+    # "2026-12-18T00:00:00" against "2026-12-18" and threw away a perfectly good file,
+    # which is why page 16 printed without its weather, markets or puzzle.
+    if isinstance(edition_date, dt.datetime):
+        day = edition_date.date()
+    elif isinstance(edition_date, dt.date):
+        day = edition_date
+    else:
+        day = dt.date.today()
     # next to the media the rest of the run uses, so one directory holds the edition
     path = Path(settings.media_dir).parent / "page16.json"
     try:

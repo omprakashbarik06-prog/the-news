@@ -95,3 +95,33 @@ def test_a_missing_furniture_file_costs_the_furniture_and_nothing_else(tmp_path,
                         lambda day, session=None: [])
     copies = layout_build._back_page_copies(dt.date(2026, 12, 20))
     assert copies == []
+
+
+def test_a_datetime_edition_date_still_finds_the_furniture(tmp_path, monkeypatch):
+    """datetime subclasses date, so `isinstance(x, dt.date)` is true for both.
+
+    The freshness check compared `datetime.isoformat()` - "2026-12-18T00:00:00" -
+    against the file's "2026-12-18" and threw away a perfectly good file. Page 16
+    printed without its weather, markets or puzzle, and nothing reported a problem
+    because "no widgets" is a legitimate state.
+    """
+    import datetime as dt
+    import json
+
+    from paperd.layout import build as layout_build
+    from paperd.settings import settings
+
+    page = {"edition": "2026-12-18", "blocks": [
+        {"kind": "weather", "heading": "Weather", "text": "Fine", "ci": 2}]}
+    path = __import__("pathlib").Path(settings.media_dir).parent / "page16.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(page), encoding="utf-8")
+    try:
+        as_date = layout_build._back_page_copies(dt.date(2026, 12, 18))
+        as_datetime = layout_build._back_page_copies(dt.datetime(2026, 12, 18, 0, 0))
+        assert len(as_date) == 1
+        assert len(as_datetime) == 1, "a datetime must find the same file as a date"
+        # and a file from another day is still refused
+        assert layout_build._back_page_copies(dt.date(2026, 12, 19)) == []
+    finally:
+        path.unlink(missing_ok=True)
