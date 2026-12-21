@@ -394,7 +394,19 @@ class IngestPipeline:
                 return feed_body, "feed"
             return self._summary_body(item), "unavailable"
 
-        return list(await asyncio.gather(*(one(item) for item in items)))
+        # return_exceptions: one URL that loops, hangs or returns rubbish must not
+        # take the other 200 sources with it. A redirect loop on a single CDN ended a
+        # whole run at the body-fetch stage before this.
+        results = await asyncio.gather(*(one(item) for item in items),
+                                       return_exceptions=True)
+        out: list[tuple[ExtractedBody, str]] = []
+        for item, result in zip(items, results):
+            if isinstance(result, BaseException):
+                log.debug("body fetch failed %s: %s", item.url, result)
+                out.append((self._summary_body(item), "unavailable"))
+            else:
+                out.append(result)
+        return out
 
     @staticmethod
     def _summary_body(item: RawItem) -> ExtractedBody:

@@ -204,6 +204,11 @@ class Fetcher:
                     response = await self._client.get(
                         url, headers=req_headers, follow_redirects=follow_redirects
                     )
+            except httpx.TooManyRedirects as exc:
+                # A host that redirects to itself - usually an http/https loop on a
+                # CDN - will never settle. It is one bad URL, not a bad run: fail the
+                # item and let the other 200 sources finish.
+                raise FetchError(url, "redirect loop", None, kind="redirect") from exc
             except httpx.ConnectError as exc:
                 # A refused tunnel, a dead host or a DNS failure will not fix
                 # itself within this run - fail fast and let the next scheduled
