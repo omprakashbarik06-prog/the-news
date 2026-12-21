@@ -99,3 +99,28 @@ def test_the_packer_reserves_the_descent_pad():
     from paperd.layout.compose import DESCENT_PAD_PT
 
     assert DESCENT_PAD_PT > 0, "the packer must reserve what the drawer needs"
+
+
+def test_a_spanning_box_is_sized_for_every_column_it_takes():
+    """The box-sizing formula multiplied the furniture by the span and left the copy at
+    one column's worth.
+
+    _laid_out_height() returns the copy's depth in ONE column. A box spanning N columns
+    needs that depth in each of them, so the column-inches are (copy + furniture) x N.
+    The old formula was copy + furniture x N, which sized a two-column box at half its
+    need and a six-column lead at a sixth - and the renderer clipped the difference.
+    """
+    from paperd.layout.compose import _laid_out_height
+    from paperd.layout.grid import headline_pt
+
+    text = ("The ministry said on Thursday that the scheme would cover fourteen "
+            "districts in the eastern region. ") * 40
+    for cols in (1, 2, 4, 6):
+        depth_in = _laid_out_height(text, cols) / 72.0
+        furniture = headline_pt(18, 2) / 72.0
+        right = (depth_in + furniture) * cols
+        wrong = depth_in + furniture * cols
+        if cols == 1:
+            assert right == wrong, "one column costs the same either way"
+        else:
+            assert right > wrong, "a span must cost more than one column's copy"

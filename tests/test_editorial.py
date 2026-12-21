@@ -221,3 +221,32 @@ def test_the_page_count_is_an_output_not_an_assumption():
         stories.append(story)
     plan = allocate(stories, PAGES, now=NOW)
     assert plan.pages_required >= 3, f"240 ci of copy needs 3+ pages, got {plan.pages_required}"
+
+
+def test_a_live_blog_is_not_a_story():
+    """Twelve running files came to 36,000 words; the largest was 17,687.
+
+    A live blog carries every timestamped update of the day end to end. One of them
+    needs six pages of a fixed sixteen-page paper and blocked twenty other stories from
+    finding a place. It is a file that is still being written, not an article.
+    """
+    import datetime as dt
+
+    from paperd.editorial.filters import Candidate, why_unprintable
+
+    def cand(headline: str, words: int, url: str = "https://example.invalid/a"):
+        return Candidate(story_id=1, headline=headline, summary="", body_words=words,
+                         has_body=True, language="en", url=url,
+                         published_at=dt.datetime.now(dt.timezone.utc))
+
+    reason = why_unprintable(cand("Sensex today | Stock Market Live Updates", 10209))
+    assert reason and reason[0] == "live_blog"
+
+    # a report called "highlights" is a report
+    assert why_unprintable(cand("Match highlights: India beat Australia", 320)) is None
+
+    # a long piece that is not a live blog is left alone
+    assert why_unprintable(cand("The long read: how a city ran dry", 4000)) is None
+
+    # the marker alone is not enough: a short live-update note still prints
+    assert why_unprintable(cand("Live updates: cyclone warning issued", 400)) is None
