@@ -133,7 +133,10 @@ def measure_box(box: dict, design, *, leading: float | None = None) -> BoxMeasur
     available = max(20.0, (ci / cols) * 72.0 + picture_pt)
 
     # the headline, dateline and byline take space off the top
-    used_head = float(box.get("size") or 18) * 1.15 * max(1, len(box.get("lines") or [1]))
+    from paperd.layout.grid import headline_pt
+
+    used_head = headline_pt(float(box.get("size") or 18),
+                            len(box.get("lines") or [1]))
     used_head += 10 if box.get("dateline") else 0
     used_head += 12 if box.get("byline") else 0
     used_head += picture_pt

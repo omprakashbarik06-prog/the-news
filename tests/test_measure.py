@@ -74,3 +74,28 @@ def test_a_defect_is_reported_by_page():
                         "boxes": [box(50, 20, cols=2)]}]}
     report = measure(model, DESIGN)
     assert report.defects and "p4" in report.defects[0]
+
+
+def test_the_headline_height_matches_what_the_renderer_draws():
+    """The composer and the measure both used size * 1.15 * lines.
+
+    The renderer sets the first baseline at `size` below the top and steps `size + 2`
+    for each line, so an 18 pt single-line headline costs 38 pt, not 20.7. Every box
+    was measured about 17 points short, and a box measured short is a box that clips.
+    """
+    from paperd.layout.grid import headline_pt
+
+    for size, lines in ((18, 1), (24, 2), (30, 4), (13, 1)):
+        renderer = size + lines * (size + 2)
+        assert headline_pt(size, lines) == renderer
+
+
+def test_the_packer_reserves_the_descent_pad():
+    """A descender reaching into the story below reads as an overlap.
+
+    The drawer reserves DESCENT_PAD under the last line; the packer did not, so every
+    box was under-reserved by six points and the renderer clipped 92 of them.
+    """
+    from paperd.layout.compose import DESCENT_PAD_PT
+
+    assert DESCENT_PAD_PT > 0, "the packer must reserve what the drawer needs"

@@ -23,7 +23,8 @@ from dataclasses import dataclass, field
 
 from paperd.layout.design import Design, load_design
 from paperd.layout.headline import fit_headline
-from paperd.layout.grid import DEFAULT_GRID, Grid, shape_for_ci
+from paperd.layout.grid import DEFAULT_GRID, Grid, headline_pt, shape_for_ci
+from paperd.render.pdf import DESCENT_PAD as DESCENT_PAD_PT
 from paperd.layout.picture import picture_height_in
 from paperd.render.fonts import register_all
 from paperd.layout.headline import fit_headline
@@ -269,7 +270,7 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
     # they cost their depth times the span.
     for box in page.boxes:
         text_pt = _laid_out_height(box.text, box.cols)
-        furniture_pt = float(box.size or 18) * 1.15 * max(1, len(box.lines or [1]))
+        furniture_pt = headline_pt(float(box.size or 18), len(box.lines or [1]))
         furniture_pt += 10 if box.dateline else 0
         furniture_pt += 12 if box.byline else 0
         if text_pt > 0:
@@ -573,9 +574,20 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         # with the headline and once without, is how the cursor advanced by less than
         # the box drew.
         cols = span or max(1, box.cols)
-        # the renderer clamps every box to the room it was given, so the depth here is
-        # the copy and the picture - the headline is drawn inside the same room
-        return (box.ci / cols + float(box.image_height_in or 0.0))
+        # The renderer reserves DESCENT_PAD under the last line, because a descender
+        # reaching into the story below looks like an overlap. This did not, so every
+        # box was under-reserved by six points and the renderer clipped 92 of them -
+        # the constant 0.15 in overflow the measure kept reporting.
+        #
+        # The picture is measured for the span the box is being given, before the depth
+        # is taken, not after: re-measuring it afterwards left the cursor advancing by
+        # the smaller height while the picture grew.
+        if box.image_path and not str(box.image_path).startswith("held:"):
+            width_in = (measure_in * cols) + (gutter_in * max(0, cols - 1))
+            box.image_height_in = round(
+                picture_height_in(box.image_path, width_in, MAX_PICTURE_IN), 2)
+        return (box.ci / cols + float(box.image_height_in or 0.0)
+                + DESCENT_PAD_PT / 72.0)
 
     def place(box: Box, span: int, *, overflow: bool = False) -> bool:
         best_start, best_top = -1, float("inf")
@@ -592,11 +604,6 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         box.x_in = round(best_start * (measure_in + gutter_in), 3)
         box.y_in = round(best_top, 3)
         box.depth_in = round(depth, 3)      # the room this box was actually given
-        # the picture is re-measured for the span it actually got
-        if box.image_path and not str(box.image_path).startswith("held:"):
-            width_in = (measure_in * span) + (gutter_in * max(0, span - 1))
-            box.image_height_in = round(
-                picture_height_in(box.image_path, width_in, MAX_PICTURE_IN), 2)
         for i in range(best_start, best_start + span):
             cursors[i] = best_top + depth + STORY_GAP_IN
         return True

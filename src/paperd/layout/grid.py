@@ -69,6 +69,18 @@ class Grid:
 DEFAULT_GRID = Grid()
 
 
+def headline_pt(size: float, lines: int) -> float:
+    """Vertical space the headline takes, in points, exactly as the renderer draws it.
+
+    The renderer sets the first line's baseline at ``size`` below the top and then
+    steps ``size + 2`` for each line, so the block is ``size + lines * (size + 2)``.
+    Both the composer and the measure used ``size * 1.15 * lines`` instead, which is
+    about 17 points short at 18 pt - and a box measured short is a box that clips.
+    """
+    lines = max(1, int(lines))
+    return float(size) + lines * (float(size) + 2.0)
+
+
 def wpc() -> int:
     """Words to the column-inch, as a whole number, for every stage that needs it.
 
