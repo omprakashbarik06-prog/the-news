@@ -808,7 +808,8 @@ def cmd_editorial(args: argparse.Namespace) -> int:
     init_db()
     with session_scope() as session:
         report = build_plan(session, edition_date=edition_date, dry_run=args.dry_run,
-                            slots_scale=float(getattr(args, "slots_scale", 1.0) or 1.0))
+                            slots_scale=float(getattr(args, "slots_scale", 1.0) or 1.0),
+                            window_days=int(getattr(args, "window", 3) or 1))
     if not report.candidates:
         print("no stories to place - run `paperd cluster` and `paperd enrich` first")
         return 0
@@ -1596,6 +1597,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     editorial = sub.add_parser("editorial", help="stage 5: filter, score, allocate pages")
     editorial.add_argument("--edition-date", default=None)
+    editorial.add_argument(
+        "--window", type=int, default=3,
+        help="days of recent stories to consider, minus what earlier editions printed")
     editorial.add_argument("--dry-run", action="store_true")
     editorial.add_argument("--slots-scale", type=float, default=1.0,
                            help="ask each page for more slots, to fill a thin edition")

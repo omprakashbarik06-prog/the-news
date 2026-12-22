@@ -141,21 +141,51 @@ def load_policy() -> dict:
     return data.get("editorial") or {}
 
 
-def _load_rows(session: Session, edition_date: dt.date | None):
+def _load_rows(session: Session, edition_date: dt.date | None,
+               window_days: int = 1):
+    """Stories available to this edition: today's, and the recent ones not yet printed.
+
+    Only today's stories used to be considered, and a single morning does not produce a
+    newspaper. Measured on a real run:
+
+        194 sources, 3,298 items seen, 3,031 already stored, 267 new
+        267 new articles -> 84 stories -> a paper at 54.8 per cent
+
+    The paper needs ~150-200 stories for sixteen pages. A day's new items are one third
+    of that, and no amount of layout work invents the rest - which is why the fill has
+    been stuck in the fifties while every other stage measured honestly.
+
+    A real paper draws on the last few days and does not reprint what it has already
+    run. That is the rule the operator set: keep a memory of previous editions, ignore
+    what was covered yesterday unless it has moved on. So: a window of days, minus the
+    stories already placed in an earlier edition. The novelty score still demotes
+    yesterday's news; this only stops the pool being a single morning wide.
+    """
     query = (
         select(Story, Article, Source)
         .join(Article, Article.id == Story.representative_id, isouter=True)
         .join(Source, Source.id == Article.source_id, isouter=True)
     )
     if edition_date is not None:
-        query = query.where(Story.edition_date == edition_date)
+        if window_days > 1:
+            start = edition_date - dt.timedelta(days=window_days - 1)
+            query = query.where(Story.edition_date >= start)
+            query = query.where(Story.edition_date <= edition_date)
+            # never reprint a story an earlier edition already carried
+            printed = select(PlanSlot.story_id).where(
+                PlanSlot.edition_date < edition_date,
+                PlanSlot.story_id.isnot(None))
+            query = query.where(Story.id.notin_(printed))
+        else:
+            query = query.where(Story.edition_date == edition_date)
     return session.execute(query.order_by(Story.id)).all()
 
 
 def build(session: Session, *, edition_date: dt.date | None = None,
           now: dt.datetime | None = None, dry_run: bool = False,
           slots_scale: float | dict[str, float] = 1.0,
-          min_words: int | None = None) -> EditorialReport:
+          min_words: int | None = None,
+          window_days: int = 1) -> EditorialReport:
     _ensure_page_section_column(session)
     if isinstance(edition_date, str):
         edition_date = dt.date.fromisoformat(edition_date)
@@ -180,7 +210,7 @@ def build(session: Session, *, edition_date: dt.date | None = None,
     if not pages:
         return report
 
-    rows = _load_rows(session, edition_date)
+    rows = _load_rows(session, edition_date, window_days=window_days)
     report.candidates = len(rows)
     if not rows:
         return report
