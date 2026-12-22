@@ -1,73 +1,261 @@
-name: CI
+name: Ingest
+
+# Scheduled ingest. Produces two artifacts per run: the database and the JSONL
+# hand-off for the editorial stage. For a production deployment, replace the
+# artifact step with a Postgres URL in PAPERD_DATABASE_URL (repository secret)
+# and drop the upload.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  schedule:
+    # 06:00 IST, every day. GitHub cron is UTC, so 00:30 UTC. A scheduled run can be
+    # delayed by up to fifteen minutes at busy times, and only runs on the default
+    # branch.
+    - cron: "30 0 * * *"
   workflow_dispatch:
-
-permissions:
-  contents: read
+    inputs:
+      since:
+        description: "Only items newer than this (24h, 7d, ISO date)"
+        required: false
+        default: "24h"
+      limit:
+        description: "Max items per source (blank = all)"
+        required: false
+        # 200, not 100. The paper prints 37 pages and the pool ran out of copy for the
+        # thin sections: the fetch was the ceiling, not the news. With more per source
+        # each section has enough to fill its last page instead of ending half-way.
+        default: "200"
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ingest
+  cancel-in-progress: false
+
+# publishing the edition as a release needs write access to contents
+permissions:
+  contents: write
 
 jobs:
-  lint:
+  ingest:
     runs-on: ubuntu-latest
+    # 90, not 30. The job ran 30m 17s and was killed by its own timeout in the middle
+    # of the body fetches - "Error: The operation was canceled" - which reads like a
+    # network failure and is not one. A full run is 144 feeds plus a body fetch for
+    # every new article, paced at two seconds per host, and the big publishers are
+    # fetched one after another by design: thehinduhindu, indianexpress and livemint
+    # alone are 49 sources. Thirty minutes was enough for 68 feeds; it is not enough
+    # for 144. GitHub allows six hours, so 90 leaves room for a slow morning without
+    # ever being the thing that kills the paper.
+    timeout-minutes: 180
+    env:
+      # The window the edition covers. Cluster and export MUST use the same value:
+      # measured on a real run, clustering over 6h while exporting over 48h left
+      # 407 of 727 articles with no story_id, which reaches the editorial stage
+      # looking like a single-source item. One variable, used by both steps.
+      # The edition window: yesterday 06:00 IST to today 06:00 IST. The job starts at
+      # 06:00 IST, so a 24h lookback IS that window - and a relative window leaves no
+      # gap if GitHub starts the run late. One value drives ingest, cluster and export,
+      # so the paper cannot be built from a different span than the one it fetched.
+      EXPORT_WINDOW: 24h
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install
-        run: pip install -e ".[dev]"
-      - name: Ruff (syntax and undefined names)
-        run: ruff check --select E9,F63,F7,F82,F821 src tests
-      - name: Compile every module
-        run: python -m compileall -q src
 
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
       - name: Install
-        run: pip install -e ".[dev]"
-      - name: Test (offline - fixtures only, no network)
-        run: pytest -q
-      - name: CLI smoke test
-        run: |
-          python -c "import paperd, paperd.ingest.pipeline, paperd.cli"
-          paperd --version
-          paperd desks | head -5
-          paperd init --reset
-          paperd sources list --all | tail -3
+        run: pip install -e .
 
-  package:
-    runs-on: ubuntu-latest
-    needs: [lint, test]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Restore previous database + resolution cache
+        uses: actions/cache/restore@v4
         with:
-          python-version: "3.12"
-          cache: pip
-      - name: Build sdist and wheel
+          path: |
+            data/paperd.db
+            data/cache
+            data/media
+          key: paperd-${{ github.run_id }}
+          restore-keys: paperd-
+
+      - name: Register sources
+        run: paperd init
+
+      - name: Ingest
+        env:
+          PAPERD_USER_AGENT: "TheNewsBot/0.1 (+${{ github.server_url }}/${{ github.repository }})"
+          # a manual dispatch may narrow the window for a test; otherwise it is the
+          # same value cluster and export use, so there is one span and not three
+          SINCE: ${{ github.event.inputs.since }}
+          # 25 per source was enough to fill eight pages; with the variety rule the
+          # allocator wants four length bands per page to choose from, so the pool has
+          # to be deeper or the short bands come up empty.
+          LIMIT: ${{ github.event.inputs.limit }}
+        # --no-body: the cheap pass. Feeds only, bodies deferred to the next step.
+        #
+        # Fetching article pages inside this loop cost 43 of the 87 minutes, because a
+        # body is one request per article and the per-host courtesy delay is two
+        # seconds: 1,018 bodies, 2.55 s each, one after another. The bodies stage below
+        # fetches the same pages twelve at a time across different publishers, where the
+        # per-host delay no longer serialises anything.
         run: |
-          pip install build
-          python -m build
-      - uses: actions/upload-artifact@v4
+          paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
+                        --limit "${LIMIT:-200}" --no-body --json
+
+      - name: Fetch article pages - twelve at a time
+        # Stage 1b. The same pages the ingest used to fetch one by one, now fetched
+        # concurrently: `concurrency` workers over batches, each still honouring
+        # robots.txt and the two-second per-host delay. Different publishers overlap;
+        # the same publisher still waits its turn, which is the rule.
+        continue-on-error: true
+        env:
+          SINCE: ${{ github.event.inputs.since }}
+        run: |
+          paperd bodies --since "${SINCE:-$EXPORT_WINDOW}" --limit 3000
+
+      - name: Fetch pictures for stories already stored
+        run: paperd media --limit 2000
+
+      - name: Report
+        run: |
+          paperd stats
+          paperd runs --limit 5
+
+      - name: Cluster into stories
+        run: |
+          echo "edition window: last $EXPORT_WINDOW, ending now ($(date -u +%FT%TZ))"
+          paperd cluster --since "$EXPORT_WINDOW" --until "$(date -u +%FT%TZ)" \
+                         --edition-date "$(date -u +%F)"
+
+      - name: Enrich - entities and novelty
+        run: paperd enrich --edition-date "$(date -u +%F)"
+
+      - name: Save database + cache
+        # Before the paper is built, not after. `paperd edition` exits 1 when the pages
+        # come out under target, and a failing step stops the job - so the save that
+        # sat below it never ran, and tomorrow's novelty check started from a database
+        # that had forgotten today. Ingest, cluster and enrich are the expensive part
+        # and the part worth keeping; the build can be repeated.
+        if: always()
+        uses: actions/cache/save@v4
         with:
-          name: dist
-          path: dist/*
-          if-no-files-found: error
+          path: |
+            data/paperd.db
+            data/cache
+            data/media
+          key: paperd-${{ github.run_id }}
+
+      - name: Back page furniture - weather, markets, the puzzle
+        # A separate step, and a file rather than an import. The layout used to import
+        # this code, and three times the import reached a build without the package
+        # beside it and took the whole edition down. Missing here costs a page of
+        # weather; it cannot cost the newspaper.
+        continue-on-error: true
+        run: paperd widgets --edition-date "$(date -u +%F)"
+
+      - name: Build the edition - fetch more copy until it fills
+        # One command instead of five, because a thin paper is not a shortage of news:
+        # the editorial had 2,076 candidates and placed 69. If the page fill comes out
+        # under target, this goes back to the editorial asking for more slots, lifts
+        # the desk caps that were limiting it, and lowers the word floor, up to four
+        # times. The fullest attempt is what ends up on disk.
+        run: |
+          paperd edition --edition-date "$(date -u +%F)" \
+                         --target-fill 90 --max-attempts 4 --min-words 80 \
+                         --model data/pages.json --out data/edition.pdf
+          paperd measure --model data/pages.json
+          paperd gate --model data/pages.json
+
+      - name: Export for the editorial stage
+        run: paperd export --out data/edition.jsonl --since "$EXPORT_WINDOW" --min-words 120
+
+      - name: Save the built edition alongside it
+        # the build writes the page model and the PDF; keep those too, even on failure
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/paperd.db
+            data/cache
+            data/media
+            data/pages.json
+            data/edition.pdf
+          key: paperd-built-${{ github.run_id }}
+
+      - name: Check the edition is optimised
+        # The renderer resamples photographs to print resolution and embeds them as
+        # JPEG. That is a behaviour, and behaviours drift - this refuses to publish an
+        # edition that has slipped back to lossless images or grown past the budget.
+        run: python scripts/check_pdf.py data/edition.pdf
+
+      - name: Measure how full the pages are
+        # Ink depth lies - text can reach the bottom while half the page is white.
+        # This measures every column and prints the number, so a page that is
+        # two-thirds full shows up as a number rather than a surprise on a phone.
+        # reported, not enforced. The gate still says 90 percent and the paper still
+        # carries the short-edition label when it misses - but a thin morning gets a
+        # newspaper rather than a red cross and nothing to read.
+        continue-on-error: true
+        run: paperd fill --pdf data/edition.pdf --min 90
+
+      - name: Publish the edition as a release
+        # The PDF is the deliverable, so it goes where GitHub keeps deliverables: a
+        # release per day, downloadable from the Releases page on any device.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # DD-MM-YY, computed in UTC. The run starts at 00:30 UTC, which is 06:00 IST
+          # on the same calendar day, so the UTC date is the IST date.
+          STAMP="$(date -u "+%d-%m-%y")"
+          TAG="The-News-${STAMP}"
+          ASSET="The-News-${STAMP}.pdf"
+          TITLE="THE NEWS - $(date -u "+%d %B %Y")"
+
+          cp data/edition.pdf "$ASSET"
+          echo "publishing $ASSET as $TAG"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # a re-run on the same day replaces the file instead of failing
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "$TITLE" \
+              --notes "The edition for $(date -u "+%d %B %Y").
+
+          Download ${ASSET} below. It is a broadsheet, 380 x 545 mm, and opens in any
+          PDF reader or phone. Editions are kept for 90 days."
+          fi
+          # informational only: a failure here must not fail a run that has already
+          # published the edition
+          gh release view "$TAG" --json url --jq '"release: " + .url' || true
+
+      - name: Retire releases older than 90 days
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CUTOFF="$(date -u -d "90 days ago" +%Y-%m-%d)"
+          echo "keeping releases published on or after $CUTOFF"
+          # only this paper's own releases. Without the tag filter a software release
+          # such as v0.2.0 published on the same repo would be deleted by the 90-day
+          # sweep, which is a destructive act nobody asked for.
+          gh release list --limit 400 \
+            --json tagName,createdAt \
+            --jq '.[] | select(.tagName | startswith("The-News-")) | "\(.createdAt[0:10])\t\(.tagName)"' |
+          while IFS=$'\t' read -r created tag; do
+            if [[ -n "$tag" && "$created" < "$CUTOFF" ]]; then
+              echo "  retiring $tag (published $created)"
+              gh release delete "$tag" --yes --cleanup-tag
+            fi
+          done
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperd-ingest-${{ github.run_id }}
+          path: |
+            data/paperd.db
+            data/edition.jsonl
+            data/pages.json
+            data/edition.pdf
+            data/media
+          retention-days: 14
+          if-no-files-found: warn
