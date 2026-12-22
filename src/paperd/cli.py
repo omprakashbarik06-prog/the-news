@@ -1264,7 +1264,24 @@ def cmd_edition(args: argparse.Namespace) -> int:
     for attempt in range(1, max(1, args.max_attempts) + 1):
         with session_scope() as session:
             plan = build_plan(session, edition_date=edition_date,
-                              slots_scale=boost or 1.0, min_words=floor_now)
+                              slots_scale=boost or 1.0, min_words=floor_now,
+                              window_days=int(getattr(args, "window", 3) or 1))
+        # Say where the pool went. "88 stories" on its own says nothing; the histogram
+        # says whether the corpus is short, the desks are capped, or the pages are full.
+        try:
+            with session_scope() as _s:
+                from sqlalchemy import func, select
+
+                from paperd.store.models import PlanRejection
+                rows = _s.execute(
+                    select(PlanRejection.reason, func.count())
+                    .where(PlanRejection.edition_date == edition_date)
+                    .group_by(PlanRejection.reason)
+                    .order_by(func.count().desc()).limit(4)).all()
+            if rows:
+                print("  rejected: " + "  ".join(f"{r}={n}" for r, n in rows))
+        except Exception:                       # noqa: BLE001 - a report, never a stop
+            pass
         with session_scope() as session:
             build_copy(session, edition_date=edition_date)
         with session_scope() as session:
@@ -1276,6 +1293,11 @@ def cmd_edition(args: argparse.Namespace) -> int:
         model_path.write_text(json.dumps(fitted, indent=2, ensure_ascii=False),
                               encoding="utf-8")
         report = render(fitted, pdf_path)
+
+        if report.overflow_boxes:
+            print(f"  renderer cut {len(report.overflow_boxes)} box(es):")
+            for line in report.overflow_boxes[:6]:
+                print(f"    {line}")
         fill = measure_pdf(pdf_path)
 
         sections = [p.get("section") or "" for p in fitted.get("pages") or []]
@@ -1606,6 +1628,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     edition = sub.add_parser("edition", help="build the paper, fetching more copy until it fills")
     edition.add_argument("--edition-date", default=None)
+    edition.add_argument(
+        "--window", type=int, default=3,
+        help="days of recent stories to consider, minus what earlier editions printed")
     edition.add_argument("--target-fill", type=float, default=None,
                          help="mean column fill to reach (default: the fill target)")
     edition.add_argument("--max-attempts", type=int, default=10,

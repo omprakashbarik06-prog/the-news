@@ -383,6 +383,14 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     ci = float(box.get("ci") or 0)
     grid = DEFAULT_GRID
     width = grid.span_width_pt(cols)
+    # Whatever the layout believes, a box may not be drawn wider than the paper it sits
+    # on. One was: eight columns wide starting at column seven, so seven columns of its
+    # text ran past the right edge and every line ended mid-word. The layout is now
+    # meant to prevent that; this makes it impossible.
+    _x_in = float(box.get("x_in") or 0)
+    _room = PAGE_W - 2 * MARGIN_SIDE - _x_in * 72
+    if _x_in > 0 and width > _room:
+        width = max(grid.span_width_pt(1) * 0.5, _room)
     # ci is the copy length in one column; a span of N columns is ci/N inches tall
     # The picture's shape decides its height, from the width it will be drawn at. The
     # box then grows to hold it: the copy is not squeezed to make room, which is what
@@ -397,14 +405,15 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
         # stretch to the margin, but never past what justification can absorb -
         # stretching further clipped the end of the story to fill the page
         height = min(frame_height, height * MAX_JUSTIFY)
-    # a box never reaches its bottom line: the gap between stories is a floor, and the
-    # last line's descender was eating into it by up to eight points
-    if bottom is not None:
-        frame_height -= DESCENT_PAD
+    # The descent is already inside `height` - _box_geometry() adds DESCENT_PAD to it -
+    # so subtracting it from the frame as well charged every box twice. The difference
+    # was 0.1 in, and on a page of full-height boxes it reported every one of them as
+    # needing 18.5 in of an 18.4 in frame, cutting the last line of each and calling it
+    # an overflow. Fifty boxes of a real edition were reported this way.
     if height > frame_height:
         report.overflow_boxes.append(
-            f"{box.get('headline', '')[:30]} needs {height / 72:.1f} in, frame has "
-            f"{frame_height / 72:.1f} in")
+            f"slot={box.get('slot')} needs {height / 72:.3f} in, frame has "
+            f"{frame_height / 72:.3f} in | {box.get('headline', '')[:40]}")
         height = frame_height
 
     # headline
@@ -471,8 +480,15 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             if room > copy_pt + MIN_PICTURE_PT:
                 # 1.2 is the same floor the picture gate uses: a photograph may be cropped
                 # squarer to fill the column, but not into a portrait of a landscape.
-                photo_h = max(photo_h, min(room - copy_pt, available_w / 1.2))
-                height = copy_pt + photo_h
+                #
+                # Capped so the box never outgrows its frame. Growing the picture to
+                # reach the margin is a good idea until the copy pays for it: on the
+                # 22 December page 3 the photograph took 0.54 in that the story needed,
+                # and the renderer cut its closing eleven words to make the column look
+                # full. The picture may fill the room the copy leaves, and no more.
+                photo_h = min(max(photo_h, min(room - copy_pt, available_w / 1.2)),
+                              max(0.0, room - copy_pt - DESCENT_PAD))
+                height = copy_pt + photo_h + DESCENT_PAD
         if not image_path.startswith("held:") and _Path(image_path).exists():
             try:
                 # cropped to the slot, then drawn at exactly the slot's size
@@ -598,7 +614,9 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
             break
     lowest = y
     if remaining:
-        report.overflow_boxes.append(f"{box.get('headline', '')[:28]} ({len(remaining)} paras)")
+        report.overflow_boxes.append(
+            f"slot={box.get('slot')} short by {len(remaining)} paragraph(s) | "
+            f"{box.get('headline', '')[:40]}")
 
     # Appendix A's quiet wit, drawn as a pull quote and only in a slot meant for one.
     # Over body copy a big quote mark just looks like a misprint.
@@ -724,6 +742,20 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
                                                      float(b.get("x_in", 0)))):
                 bx = MARGIN_SIDE + float(box["x_in"]) * 72
                 by = frame_top - float(box["y_in"]) * 72
+                # A box may not be drawn wider than the room left of it. One was: the
+                # Gangasagar box on page 2 of the 22 December edition had cols=8 and
+                # x_in=10.433 - eight columns wide, starting at column seven - so seven
+                # columns of its text were drawn past the right edge of the paper and
+                # every line ended mid-word. Whatever the layout says, the page is the
+                # last word on how wide a column can be.
+                _room = PAGE_W - MARGIN_SIDE - bx
+                _want = DEFAULT_GRID.span_width_pt(max(1, int(box.get("cols") or 1)))
+                if _want > _room + 0.5:
+                    report.overflow_boxes.append(
+                        f"slot={box.get('slot')} is {int(box.get('cols') or 1)} columns "
+                        f"wide at x={float(box['x_in']):.2f} in, only "
+                        f"{_room / 72:.2f} in of paper left | "
+                        f"{box.get('headline', '')[:40]}")
                 report.boxes += 1
                 # The last story in a column is led out to the foot, or the column
                 # ends where its copy happened to stop and the page reads ragged.

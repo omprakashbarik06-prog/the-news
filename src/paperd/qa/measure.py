@@ -129,8 +129,27 @@ def measure_box(box: dict, design, *, leading: float | None = None) -> BoxMeasur
     # a picture is depth the box HAS and depth the copy does not use: it belongs in
     # both the capacity and the consumed total. Counting it only as consumed charged
     # the box twice and reported full boxes as clipped.
+    # The drawer takes max(width / aspect, the reserved height), so a wide picture grows
+    # past its reservation and eats the last lines of the story. Measuring the reserved
+    # height alone said such a box fitted perfectly while the renderer cut its ending.
     picture_pt = float(box.get("image_height_in") or 0) * 72.0
-    available = max(20.0, (ci / cols) * 72.0 + picture_pt)
+    _img = (box.get("image_path") or "").strip()
+    if _img and not _img.startswith("held:"):
+        try:
+            from paperd.layout.grid import DEFAULT_GRID as _GRID
+            from paperd.layout.picture import photo_aspect
+
+            _w = _GRID.span_width_pt(cols)
+            picture_pt = max(picture_pt, _w / photo_aspect(_img))
+        except Exception:                       # noqa: BLE001 - a missing file is fine
+            pass
+    # The drawer reserves DESCENT_PAD under the last line of every column; a descender
+    # reaching into the story below reads as an overlap. The measure did not, so it
+    # believed every box had six points more room than it had - and a box that the
+    # renderer cut was reported as a perfect fit.
+    from paperd.render.pdf import DESCENT_PAD
+
+    available = max(20.0, (ci / cols) * 72.0 + picture_pt - DESCENT_PAD)
 
     # the headline, dateline and byline take space off the top
     from paperd.layout.grid import headline_pt

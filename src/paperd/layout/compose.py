@@ -25,7 +25,8 @@ from paperd.layout.design import Design, load_design
 from paperd.layout.headline import fit_headline
 from paperd.layout.grid import DEFAULT_GRID, Grid, headline_pt, shape_for_ci
 from paperd.render.pdf import DESCENT_PAD as DESCENT_PAD_PT
-from paperd.layout.picture import picture_height_in
+from paperd.render.pdf import _box_geometry
+from paperd.layout.picture import photo_aspect, picture_height_in
 from paperd.render.fonts import register_all
 from paperd.layout.headline import fit_headline
 from paperd.layout.templates import (
@@ -322,28 +323,29 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
     return page
 
 
-def _laid_out_height(text: str, cols: int, grid: Grid | None = None) -> float:
-    """Height in points that this copy takes in ONE column of the box's measure."""
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import Paragraph
+def _laid_out_height(text: str, cols: int) -> float:
+    """How tall the copy is when the RENDERER sets it, in points.
 
-    from paperd.layout.design import load_design
-    from paperd.render.fonts import register_all
+    There were three measures of the same text - this one, the gate's, and the
+    renderer's - and they disagreed by more than a line. On one page-3 story the
+    composer said 2,354 points and the drawer said 2,266: a difference of 1.2 inches a
+    column, which is a paragraph. A box sized by one and drawn by the other loses its
+    ending, and it did, in 26 of the 44 stories of the 22 December edition.
 
-    if not text.strip():
+    So there is one measure now and the renderer owns it: the same style, the same
+    column width, the same paragraph object the drawer uses. Anything else is a guess
+    about a font metric that has already been measured.
+    """
+    paras = [p.strip() for p in (text or "").split("\n\n") if p.strip()]
+    if not paras:
         return 0.0
-    g = grid or DEFAULT_GRID
-    design = load_design()
-    body = design.type_scale.get("body", {})
-    style = ParagraphStyle("m", fontName=register_all()["serif_body"].name,
-                           fontSize=float(body.get("size", 9)),
-                           leading=float(body.get("leading", 11)))
-    width = (g.span_width_pt(cols) - (cols - 1) * g.gutter_pt) / cols
-    total = 0.0
-    for para in [p.strip() for p in text.split("\n\n") if p.strip()]:
-        _, h = Paragraph(para, style).wrap(width, 100_000)
-        total += h
-    return total
+    from paperd.layout.design import load_design
+    from paperd.layout.grid import DEFAULT_GRID
+    from paperd.render.pdf import _body_style, _copy_height, register_all
+
+    style = _body_style(register_all(), load_design())
+    width = DEFAULT_GRID.span_width_pt(max(1, cols)) / max(1, cols)
+    return _copy_height(paras, width, style)
 
 
 def _fill_measure(page: Page, grid: Grid) -> None:
@@ -403,6 +405,9 @@ MAX_PICTURE_IN = 5.2
 
 #: How much of a page the text frame offers, in column inches. The broadsheet is
 #: 21.46 in tall; masthead, folio and foot leave about 19.0 in of frame per column.
+
+PAGE_COLUMNS = 8
+
 FRAME_CI_PER_COLUMN = 19.0
 
 #: The room a headline takes above its copy: two lines of display type, a byline and
@@ -568,6 +573,7 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
     capacity = FRAME_CI_PER_COLUMN
 
     pages: list[Page] = []
+    dropped: list[Box] = []
     number = first_page - 1
     cursors: list[float] = []
     page: Page | None = None
@@ -583,25 +589,45 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         cursors = [0.0] * columns
 
     def depth_of(box: Box, span: int | None = None) -> float:
-        # Copy, picture and headline, for the span the box is being given. One
-        # formula for the sort and for the cursor: computing the depth twice, once
-        # with the headline and once without, is how the cursor advanced by less than
-        # the box drew.
+        """How deep the box will be drawn - asked of the drawer, not re-derived.
+
+        This used to compute the depth itself: ci over the span, plus the picture it had
+        reserved, plus the descent. The drawer computed it differently - it takes the
+        picture's DRAWN height, max(width / aspect, reserved) - so a wide photograph grew
+        past its reservation and pushed the last lines of the story beyond the frame,
+        where they were cut without a word. One article lost its closing eleven words.
+
+        There is one definition of how tall a box is and the renderer owns it. Both
+        stages now ask the same function, so they cannot drift apart again.
+        """
         cols = span or max(1, box.cols)
-        # The renderer reserves DESCENT_PAD under the last line, because a descender
-        # reaching into the story below looks like an overlap. This did not, so every
-        # box was under-reserved by six points and the renderer clipped 92 of them -
-        # the constant 0.15 in overflow the measure kept reporting.
-        #
-        # The picture is measured for the span the box is being given, before the depth
-        # is taken, not after: re-measuring it afterwards left the cursor advancing by
-        # the smaller height while the picture grew.
         if box.image_path and not str(box.image_path).startswith("held:"):
             width_in = (measure_in * cols) + (gutter_in * max(0, cols - 1))
             box.image_height_in = round(
                 picture_height_in(box.image_path, width_in, MAX_PICTURE_IN), 2)
-        return (box.ci / cols + float(box.image_height_in or 0.0)
-                + DESCENT_PAD_PT / 72.0)
+        box.cols = cols
+        # Size the copy for the span it is about to be given, HERE, before the depth is
+        # taken. Sizing it afterwards - which is what _size_boxes did - changed ci once
+        # the depth had already been reserved, so the box grew past its slot and the
+        # renderer cut the last lines. Three separate bugs came from this one ordering:
+        # the span, the picture and the copy all changed after the reservation.
+        text_pt = _laid_out_height(box.text, cols)
+        if text_pt > 0:
+            furniture_pt = headline_pt(float(box.size or 18), len(box.lines or [1]))
+            furniture_pt += 10 if box.dateline else 0
+            furniture_pt += 12 if box.byline else 0
+            furniture_pt += DESCENT_PAD_PT
+            # No slack. It was only ever compensating for a measure that was wrong by
+            # 1.2 inches a column; with the renderer's own measure, slack made the fit
+            # worse, not better - 32 complete stories at zero slack against 30 at two
+            # per cent, because a padded box is a box the packer places fewer of.
+            box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * cols
+        return _box_geometry({
+            "cols": cols,
+            "ci": box.ci,
+            "image_path": box.image_path,
+            "image_height_in": box.image_height_in,
+        })[0] / 72.0
 
     def place(box: Box, span: int, *, overflow: bool = False) -> bool:
         best_start, best_top = -1, float("inf")
@@ -612,6 +638,7 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
         if best_start < 0:
             return False
         depth = depth_of(box, span)
+
         if not overflow and best_top + depth > capacity:
             return False
         box.cols = span
@@ -697,8 +724,14 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
             saved[page.number] = list(cursors)
             fresh = all(c == 0.0 for c in cursors)
             if fresh:
-                # nothing fits even an empty page: set it as wide as possible
-                place(box, columns, overflow=True)
+                # Nothing fits even an empty page. Set it as wide as possible - unless
+                # it is deeper than a whole column, in which case no page can hold it
+                # and printing it anyway draws the ending past the frame, where it is
+                # cut. Refuse it and let the fill measure report the gap.
+                if depth_of(box, columns) <= capacity:
+                    place(box, columns, overflow=True)
+                else:
+                    dropped.append(box)
             else:
                 new_page()
                 queue.insert(0, box)
@@ -859,11 +892,15 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
                     # below it is displaced
                     if float(box.y_in) != 0.0:
                         continue
-                    if end in missing and end < columns:
+                    # Widening to cover a gap must not push the box past the page.
+                    # This pass grew a box from eight columns to nine and moved it a
+                    # column left, so it started at column seven and ran seven columns
+                    # off the right edge of the paper - every line ending mid-word.
+                    if end in missing and end < columns and start + box.cols < columns:
                         box.cols += 1
                         widened = True
                         break
-                    if start - 1 in missing and start > 0:
+                    if start - 1 in missing and start > 0 and start + box.cols < columns:
                         box.cols += 1
                         box.x_in = round((start - 1) * (measure_in + gutter_in), 3)
                         widened = True
@@ -970,6 +1007,7 @@ def _pack(boxes: list[Box], section: str, first_page: int, grid: Grid,
                    for b, sp in zip(row, spans))
 
     pages: list[Page] = []
+    dropped: list[Box] = []
     number = first_page - 1
     page: Page | None = None
     row: list[Box] = []
@@ -1183,6 +1221,31 @@ def _packed_fill(pg: Page, capacity: float = FRAME_CI_PER_COLUMN) -> float:
     return min(100.0, 100.0 * bottom / capacity)
 
 
+def _clamp_spans(boxes: list[Box], grid=DEFAULT_GRID) -> int:
+    """No box may be wider than the paper left of it.
+
+    A box reached the renderer eight columns wide, starting at column seven, so seven
+    columns of its text were drawn past the right edge of the page and every line ended
+    mid-word. The width passes each had a reason; none of them checked the edge. This
+    checks it once, at the end, for every box - a span that does not fit is reduced to
+    the columns that do.
+
+    Returns how many were reduced, so the run can say so rather than quietly shrinking
+    a headline's column.
+    """
+    fixed = 0
+    for box in boxes:
+        if box.x_in < 0:
+            continue
+        col_in = grid.span_width_pt(1) / 72.0 + grid.gutter_pt / 72.0
+        start = int(round(box.x_in / col_in))
+        room = grid.columns - start
+        if box.cols > room:
+            box.cols = max(1, room)
+            fixed += 1
+    return fixed
+
+
 def _size_boxes(boxes: list[Box]) -> None:
     """Set each box's column-inches from its copy, using the span it actually got.
 
@@ -1239,8 +1302,7 @@ def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
             packed = _pack_columns(page.boxes, section, number, grid, design)
             if packed:
                 page.boxes = packed[0].boxes
-                # the span is final now, so the size can be too
-                _size_boxes(page.boxes)
+                _clamp_spans(page.boxes, grid)
                 # a fixed page cannot grow: what the packer spilled onto a second
                 # page is copy this page could not hold, and it is reported rather
                 # than quietly printed over the margin
