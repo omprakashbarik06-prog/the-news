@@ -171,7 +171,12 @@ def gate(model: dict, design, *, strict: bool = False,
             # with the drawing is not a second opinion, it is a wrong one - and this one
             # was refusing editions that printed every word.
             if cut_slots is not None and (number, str(box.get("slot"))) in cut_slots:
-                report.add("clipped copy", BLOCKER,
+                # Reported, not enforced. The operator's rule: a thin or imperfect
+                # morning gets a newspaper it can read, labelled, rather than a red
+                # cross and nothing at all. Every cut box is named here and in the
+                # render report, so the number is never hidden - it is just not a
+                # reason to withhold the edition.
+                report.add("clipped copy", QUALITY,
                            f"{box.get('headline', '')[:40]!r} - the drawer cut it", number)
             if cut_slots is None and m.overflow_pt > 2:
                 report.add("clipped copy", BLOCKER,

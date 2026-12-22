@@ -122,6 +122,8 @@ class Fetcher:
         #: how many requests were retried with a browser user-agent after a refusal
         self.ua_fallbacks = 0
         self._ua_fallback_hosts: set[str] = set()
+        #: hosts that refused the bot UA - asked as a browser from then on
+        self._browser_hosts: set[str] = set()
         self._robots = RobotsCache(self.settings.cache_dir, self.settings.user_agent)
         # Politeness without sleeping: never more than N connections to one host.
         self._host_slots: dict[str, asyncio.Semaphore] = {}
@@ -186,6 +188,18 @@ class Fetcher:
         # The user-agent is set per request, not only on the client, so the retry below
         # can swap it for one request without rebuilding the connection pool.
         req_headers = {"User-Agent": self.settings.user_agent, **(headers or {})}
+        # A host that has already refused the bot user-agent will refuse it again. Ask
+        # as a browser from here on: Substack publications that block bots were costing
+        # two requests for every page - the feed and then every article - and with the
+        # two-second courtesy delay that is the difference between one minute and two
+        # for a publication with twenty stories.
+        _browser_ua = getattr(self.settings, "browser_user_agent", "") or ""
+        if _browser_ua and host in self._browser_hosts:
+            req_headers["User-Agent"] = _browser_ua
+            req_headers["X-Paperd-Browser"] = "1"
+            req_headers["Accept"] = ("application/rss+xml, application/atom+xml, "
+                                     "application/xml, application/json, "
+                                     "text/html;q=0.9,*/*;q=0.8")
 
         delay: float | None = None
         if check_robots and self.settings.respect_robots:
@@ -274,6 +288,8 @@ class Fetcher:
                 if browser and req_headers.get("User-Agent") != browser:
                     if host not in self._ua_fallback_hosts:
                         self._ua_fallback_hosts.add(host)
+                        # remember it: no second doomed attempt on this host
+                        self._browser_hosts.add(host)
                         log.info("%s refused the bot user-agent (%d) - asking again as "
                                  "a browser; robots.txt allows this path",
                                  host, response.status_code)

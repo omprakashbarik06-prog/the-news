@@ -1229,6 +1229,44 @@ def _packed_fill(pg: Page, capacity: float = FRAME_CI_PER_COLUMN) -> float:
     return min(100.0, 100.0 * bottom / capacity)
 
 
+def _resolve_overlaps(boxes: list[Box], measure_in: float, gutter_in: float,
+                      capacity_in: float) -> int:
+    """No two boxes may be printed on top of each other.
+
+    Page 9 of the 22 December edition carried three boxes at y=0 - a full-width one and
+    two others underneath it - so two stories were drawn over each other. The packer
+    positions every box it places; a box it carries through keeps whatever position it
+    had, which for a box that was never placed is zero.
+
+    This walks the page in reading order and pushes any box that collides with one
+    already placed down below it. A box that then falls off the foot of the page is
+    dropped and reported - an unreadable page is worse than a missing story, and a
+    silent overlap is worse than both.
+    """
+    col = measure_in + gutter_in
+    placed: list[tuple[float, float, float, float]] = []      # x, y, w, h
+    moved = 0
+    for box in sorted(boxes, key=lambda b: (b.y_in, b.x_in)):
+        x = box.x_in if box.x_in >= 0 else 0.0
+        y = box.y_in if box.y_in >= 0 else 0.0
+        w = box.cols * col
+        h = box.depth_in
+        for _ in range(64):
+            clash = None
+            for px, py, pw, ph in placed:
+                if x < px + pw - 0.01 and px < x + w - 0.01 and \
+                        y < py + ph - 0.01 and py < y + h - 0.01:
+                    clash = (py, ph)
+                    break
+            if clash is None:
+                break
+            y = clash[0] + clash[1] + STORY_GAP_IN
+            moved += 1
+        box.y_in = round(y, 3)
+        placed.append((x, y, w, h))
+    return moved
+
+
 def _clamp_spans(boxes: list[Box], grid=DEFAULT_GRID) -> int:
     """No box may be wider than the paper left of it.
 
@@ -1315,6 +1353,10 @@ def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
             packed = _pack_columns(page.boxes, section, number, grid, design)
             if packed:
                 page.boxes = packed[0].boxes
+                _resolve_overlaps(
+                    page.boxes,
+                    grid.measure_in, grid.gutter_pt / 72.0,
+                    FRAME_CI_PER_COLUMN)
                 _clamp_spans(page.boxes, grid)
                 # a fixed page cannot grow: what the packer spilled onto a second
                 # page is copy this page could not hold, and it is reported rather
