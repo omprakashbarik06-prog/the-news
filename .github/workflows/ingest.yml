@@ -110,6 +110,15 @@ jobs:
         run: |
           paperd bodies --since "${SINCE:-$EXPORT_WINDOW}" --limit 3000
 
+      - name: Repair bodies an older build truncated
+        # 482 of 1,091 articles were stored at exactly 1,000 characters - the extractor's
+        # old default - and every one of them falls under the 250-word floor, so the
+        # editorial never sees them. Half of every `body_too_short` rejection was this.
+        # The cap is long fixed; the rows it wrote are not. This fetches those pages
+        # again, bounded, and reports what it recovered.
+        continue-on-error: true
+        run: paperd refetch --limit 600
+
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 2000
 
