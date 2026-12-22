@@ -124,3 +124,58 @@ def test_a_spanning_box_is_sized_for_every_column_it_takes():
             assert right == wrong, "one column costs the same either way"
         else:
             assert right > wrong, "a span must cost more than one column's copy"
+
+
+def test_the_copy_height_does_not_depend_on_the_span():
+    """_laid_out_height() is the whole copy's depth in ONE column.
+
+    It returns the same number whatever span you pass, which means the copy's
+    column-inches are span-independent - spread over N columns, each holds 1/N. Only
+    the furniture is span-dependent, because a headline sits at the top of every column.
+    """
+    from paperd.layout.compose import _laid_out_height
+
+    text = ("The ministry said on Thursday that the scheme would cover fourteen "
+            "districts in the eastern region. ") * 20
+    heights = {round(_laid_out_height(text, cols), 1) for cols in (1, 2, 4, 6)}
+    assert len(heights) == 1, "the copy's depth must not vary with the span"
+
+
+def test_a_box_is_resized_after_the_packer_chooses_its_span():
+    """A box re-spanned from one column to six kept a one-column size and clipped.
+
+    compose_page assigns a provisional span from the slot; the packer decides the real
+    one later. Sizing before that is sizing the wrong box.
+    """
+    from paperd.layout.compose import Box, _size_boxes
+
+    text = ("The ministry said on Thursday that the scheme would cover fourteen "
+            "districts in the eastern region. ") * 20
+    box = Box(story_id=1, slot="s", shape="box", cols=1, rows_in=0, ci=1.0,
+              kind="standard", text=text, size=18, lines=["A headline"])
+    _size_boxes([box])
+    one_col = box.ci
+    box.cols = 6
+    _size_boxes([box])
+    assert box.ci > one_col, "the furniture costs more at a wider span"
+    # the copy part is span-independent: only the furniture grew
+    assert box.ci - one_col < one_col, "the copy must not be multiplied by the span"
+
+
+def test_the_overflow_is_the_shortfall_not_the_leftover():
+    """A box with slack and one paragraph left over was reported as clipping.
+
+    Measured on a real box: 5,898 points used of 5,950 available - it fitted - and the
+    gate called it 0.31 in over, because the old line summed the full height of the
+    unplaced paragraph instead of asking how much was actually missing.
+    """
+    from paperd.layout.design import load_design
+    from paperd.qa.measure import measure_box
+
+    d = load_design()
+    short = "word " * 40
+    box = {"story_id": 1, "slot": "s", "kind": "standard", "cols": 2, "ci": 40.0,
+           "size": 18, "lines": ["A headline"], "words": 40, "text": short}
+    r = measure_box(box, d)
+    assert r.overflow_pt == 0, "a box with room to spare cannot be clipping"
+    assert r.used_pt <= r.available_pt
