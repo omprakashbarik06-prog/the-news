@@ -44,7 +44,7 @@ jobs:
     # alone are 49 sources. Thirty minutes was enough for 68 feeds; it is not enough
     # for 144. GitHub allows six hours, so 90 leaves room for a slow morning without
     # ever being the thing that kills the paper.
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       # The window the edition covers. Cluster and export MUST use the same value:
       # measured on a real run, clustering over 6h while exporting over 48h left
