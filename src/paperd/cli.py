@@ -998,7 +998,24 @@ def cmd_gate(args: argparse.Namespace) -> int:
         print(f"no page model at {args.model} - run `paperd layout` first")
         return 2
 
-    report = gate(load_model(model_path), load_design(), strict=args.strict)
+    # Ask the drawer. measure_box() estimates the flow; the renderer performs it, and
+    # the two disagreed on 31 boxes of the 22 December edition - the estimate refusing
+    # a paper that printed every word. Drawing it once is cheaper than being wrong.
+    _rr = None
+    try:
+        import tempfile
+
+        from paperd.render.pdf import render
+
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as _fh:
+            _tmp = _fh.name
+        _rr = render(load_model(model_path), Path(_tmp))
+        Path(_tmp).unlink(missing_ok=True)
+    except Exception as exc:                    # noqa: BLE001 - fall back to the estimate
+        print(f"  (could not draw the model to check it: {exc})")
+
+    report = gate(load_model(model_path), load_design(), strict=args.strict,
+                  render_report=_rr)
     print(report.summary())
 
     shown = 0

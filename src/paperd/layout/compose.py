@@ -408,6 +408,9 @@ MAX_PICTURE_IN = 5.2
 
 PAGE_COLUMNS = 8
 
+#: One line of body type, reserved per column.
+COPY_LINE_PAD = 12.0 / 72.0
+
 FRAME_CI_PER_COLUMN = 19.0
 
 #: The room a headline takes above its copy: two lines of display type, a byline and
@@ -621,7 +624,12 @@ def _pack_columns(boxes: list[Box], section: str, first_page: int, grid: Grid,
             # 1.2 inches a column; with the renderer's own measure, slack made the fit
             # worse, not better - 32 complete stories at zero slack against 30 at two
             # per cent, because a padded box is a box the packer places fewer of.
-            box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * cols
+            # One line of room per column. The composer and the drawer now measure with
+            # the same function, but they still split the copy into columns separately
+            # and the last column loses a line to rounding. Sizing to fit exactly means
+            # every box is one line short, which is 49 boxes of clipped copy on a real
+            # edition - the paper refusing itself over a rounding error.
+            box.ci = (text_pt / 72.0) + COPY_LINE_PAD + (furniture_pt / 72.0) * cols
         return _box_geometry({
             "cols": cols,
             "ci": box.ci,
@@ -1241,6 +1249,11 @@ def _clamp_spans(boxes: list[Box], grid=DEFAULT_GRID) -> int:
         start = int(round(box.x_in / col_in))
         room = grid.columns - start
         if box.cols > room:
+            # Shrink to the columns that fit. Sliding it left was tried and is worse:
+            # it lands on top of the boxes already in those columns. A narrow column is
+            # ugly; two stories printed over each other is unreadable. Neither is the
+            # answer - the answer is that the packer should never have placed it here,
+            # and that is the next thing to fix.
             box.cols = max(1, room)
             fixed += 1
     return fixed

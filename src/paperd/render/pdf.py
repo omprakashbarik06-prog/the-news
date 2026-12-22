@@ -49,6 +49,8 @@ class RenderReport:
     boxes: int = 0
     drawn_boxes: int = 0
     overflow_boxes: list[str] = field(default_factory=list)
+    #: the page being drawn, so a cut can be named exactly - slot ids repeat per page
+    page: int = 0
     font_fallbacks: list[str] = field(default_factory=list)
     out: str = ""
 
@@ -412,7 +414,8 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     # an overflow. Fifty boxes of a real edition were reported this way.
     if height > frame_height:
         report.overflow_boxes.append(
-            f"slot={box.get('slot')} needs {height / 72:.3f} in, frame has "
+            f"page={getattr(report, 'page', 0)} slot={box.get('slot')} "
+            f"needs {height / 72:.3f} in, frame has "
             f"{frame_height / 72:.3f} in | {box.get('headline', '')[:40]}")
         height = frame_height
 
@@ -615,7 +618,8 @@ def _draw_box(c, box: dict, x: float, y_top: float, design: Design,
     lowest = y
     if remaining:
         report.overflow_boxes.append(
-            f"slot={box.get('slot')} short by {len(remaining)} paragraph(s) | "
+            f"page={getattr(report, 'page', 0)} slot={box.get('slot')} "
+            f"short by {len(remaining)} paragraph(s) | "
             f"{box.get('headline', '')[:40]}")
 
     # Appendix A's quiet wit, drawn as a pull quote and only in a slot meant for one.
@@ -669,6 +673,9 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
 
     for page in pages:
         number = int(page.get("page", 1))
+        # the report must say WHICH page: slot ids are per page, so "s1" names a
+        # different box on every page and matching by slot alone flags all of them
+        report.page = number
         if not (page.get("boxes") or []) and model.get("fixed_pages"):
             # A planned page that no desk filed copy for. It keeps its place in the
             # paper, and it says so rather than printing as a blank sheet.
@@ -752,7 +759,8 @@ def render(model: dict, out: Path, design: Design | None = None) -> RenderReport
                 _want = DEFAULT_GRID.span_width_pt(max(1, int(box.get("cols") or 1)))
                 if _want > _room + 0.5:
                     report.overflow_boxes.append(
-                        f"slot={box.get('slot')} is {int(box.get('cols') or 1)} columns "
+                        f"page={number} slot={box.get('slot')} is "
+                        f"{int(box.get('cols') or 1)} columns "
                         f"wide at x={float(box['x_in']):.2f} in, only "
                         f"{_room / 72:.2f} in of paper left | "
                         f"{box.get('headline', '')[:40]}")

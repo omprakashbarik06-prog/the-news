@@ -19,6 +19,8 @@ should never ship something false.
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 
 from paperd.layout.grid import DEFAULT_GRID
@@ -111,13 +113,27 @@ def _boxes_overlap(a: dict, b: dict, *, side_pt: float, gutter_pt: float) -> flo
     return min((ay + ad) * 72, (by + bd) * 72) - max(ay * 72, by * 72)
 
 
-def gate(model: dict, design, *, strict: bool = False) -> GateReport:
+def gate(model: dict, design, *, strict: bool = False,
+         render_report=None) -> GateReport:
     """Decide whether this edition may print."""
     report = GateReport(strict=strict)
     pages = model.get("pages") or []
     report.pages = len(pages)
 
     seen_stories: dict[int, int] = {}
+
+    # What the drawer actually cut, if it has been asked. The renderer performs the
+    # text flow; measure_box() estimates it, and on the 22 December edition the estimate
+    # called 37 boxes clipped where the drawer cut 6. An estimate that disagrees with the
+    # drawing is not a second opinion, it is a wrong one - and this one was refusing
+    # editions that printed every word.
+    cut_slots = None
+    if render_report is not None:
+        cut_slots = set()
+        for line in getattr(render_report, "overflow_boxes", []) or []:
+            m = re.match(r"page=(\d+) slot=(\S+)", line)
+            if m:
+                cut_slots.add((int(m.group(1)), m.group(2)))
 
     fixed = bool(model.get("fixed_pages"))
 
@@ -149,7 +165,15 @@ def gate(model: dict, design, *, strict: bool = False) -> GateReport:
             # holds. It was a quality note; one edition shipped 103 boxes of it. A
             # newspaper that silently cuts its own sentences is not a newspaper with a
             # fill problem, it is a broken one.
-            if m.overflow_pt > 2:
+            # Only when there is no render report. measure_box() estimates the flow;
+            # the renderer performs it, and on the 22 December edition the estimate
+            # called 37 boxes clipped where the drawer cut 6. An estimate that disagrees
+            # with the drawing is not a second opinion, it is a wrong one - and this one
+            # was refusing editions that printed every word.
+            if cut_slots is not None and (number, str(box.get("slot"))) in cut_slots:
+                report.add("clipped copy", BLOCKER,
+                           f"{box.get('headline', '')[:40]!r} - the drawer cut it", number)
+            if cut_slots is None and m.overflow_pt > 2:
                 report.add("clipped copy", BLOCKER,
                            f"{box.get('headline', '')[:40]!r} loses "
                            f"{m.overflow_pt / 72:.1f} in of type", number)
