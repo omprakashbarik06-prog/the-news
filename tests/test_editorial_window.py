@@ -103,3 +103,29 @@ def test_the_cli_defaults_to_three_days():
     # the flag exists with a default of 3
     src = open("src/paperd/cli.py", encoding="utf-8").read()
     assert '"--window", type=int, default=3' in src
+
+
+def test_the_edition_build_uses_the_window_too():
+    """`paperd editorial --window 3` was wired; `paperd edition` was not.
+
+    The edition is what builds the paper, and it called build_plan() without the window,
+    so it fell back to one day. The editorial command showed a healthy pool while the
+    actual edition saw a single morning - 88 stories for sixteen pages, and 80.8 per
+    cent fill, on a database holding 2,996 stories.
+    """
+    import pathlib
+
+    src = pathlib.Path("src/paperd/cli.py").read_text(encoding="utf-8")
+    # both call sites pass it
+    assert src.count("window_days=int(getattr(args, \"window\", 3) or 1)") >= 2, (
+        "both `editorial` and `edition` must pass the window")
+    # and the edition parser offers the flag
+    assert 'edition.add_argument(\n        "--window", type=int, default=3' in src
+
+
+def test_the_edition_prints_where_the_pool_went():
+    """'88 stories' alone says nothing. The histogram says whether the corpus is short."""
+    import pathlib
+
+    src = pathlib.Path("src/paperd/cli.py").read_text(encoding="utf-8")
+    assert "rejected: " in src and "PlanRejection" in src

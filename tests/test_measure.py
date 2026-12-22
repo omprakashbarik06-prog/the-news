@@ -19,8 +19,11 @@ def box(text_words: int, ci: float, cols: int = 2, size: int = 18) -> dict:
 
 def test_capacity_is_the_whole_span_not_one_column():
     """The first version compared total height with one column and read 400 percent."""
+    from paperd.render.pdf import DESCENT_PAD
+
     wide = measure_box(box(400, 20, cols=4), DESIGN)
-    assert wide.available_pt == (20 / 4) * 72 * 4, "capacity must be span x column height"
+    # span x column height, less the descent the drawer reserves under every column
+    assert wide.available_pt == (20 / 4) * 72 * 4 - DESCENT_PAD * 4
 
 
 def test_a_full_box_measures_near_full():
@@ -179,3 +182,41 @@ def test_the_overflow_is_the_shortfall_not_the_leftover():
     r = measure_box(box, d)
     assert r.overflow_pt == 0, "a box with room to spare cannot be clipping"
     assert r.used_pt <= r.available_pt
+
+
+def test_the_descent_is_counted_once_not_twice():
+    """The drawer added DESCENT_PAD to the box height AND took it off the frame.
+
+    Every box was therefore reported as needing 0.1 in more than it had - "needs 18.5 in,
+    frame has 18.4 in" on box after box - and the last line of each was cut. Fifty boxes
+    of a real edition were reported that way, and one article lost its closing eleven
+    words while the gate called it a perfect fit.
+    """
+    from paperd.layout.design import load_design
+    from paperd.qa.measure import measure_box
+    from paperd.render.pdf import DESCENT_PAD, _box_geometry
+
+    d = load_design()
+    box = {"story_id": 1, "slot": "s", "kind": "standard", "cols": 2, "ci": 20.0,
+           "size": 18, "lines": ["A headline"], "words": 200,
+           "text": "word " * 200}
+    height, _ = _box_geometry(box)
+    # the height already contains the descent
+    assert height >= DESCENT_PAD
+    # and a box given exactly that depth must not be reported as overflowing
+    box["depth_in"] = height / 72.0
+    assert measure_box(box, d).overflow_pt == 0
+
+
+def test_the_packer_and_the_drawer_use_one_geometry():
+    """depth_of() asks _box_geometry() rather than re-deriving the height.
+
+    They disagreed three ways - the span, the picture's drawn height, and the descent -
+    and each disagreement was a clipped article.
+    """
+    import inspect
+
+    from paperd.layout import compose
+
+    src = inspect.getsource(compose._pack_columns) if hasattr(compose, "_pack_columns") else ""
+    assert "_box_geometry" in src, "the packer must ask the drawer how deep the box is"
