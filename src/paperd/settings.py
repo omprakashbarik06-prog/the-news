@@ -101,6 +101,21 @@ class Settings:
     fetch_bodies: bool = field(default_factory=lambda: _env_bool("PAPERD_FETCH_BODIES", True))
     fetch_media: bool = field(default_factory=lambda: _env_bool("PAPERD_FETCH_MEDIA", True))
     body_max_bytes: int = field(default_factory=lambda: _env_int("PAPERD_BODY_MAX_BYTES", 2_000_000))
+    #: Wall-clock budget for the fetch phase. A run that is about to be killed loses
+    #: everything; a run that stops fetching at 150 minutes and builds the paper loses
+    #: only the feeds it had not reached, and names them. 0 disables the guard.
+    #:
+    #: The number comes from measurement: 194 sources at a median of 2.4 seconds took
+    #: 87 minutes, and the 90-minute job timeout cancelled the run at 1h30 with no
+    #: edition built. The workflow timeout is now 180 minutes, and this stops fetching
+    #: at 150 so the remaining stages always have room.
+    ingest_budget_s: int = field(
+        default_factory=lambda: _env_int("PAPERD_INGEST_BUDGET_S", 9000))
+    #: How many SOURCES are ingested at once. Kept at 1: the session is a SQLAlchemy
+    #: Session on SQLite and cannot serve concurrent tasks. Raise it only alongside a
+    #: session-per-task change.
+    source_concurrency: int = field(
+        default_factory=lambda: _env_int("PAPERD_SOURCE_CONCURRENCY", 1))
     #: hard cap per article in the body pass, so one silent host cannot hold a batch
     body_timeout: float = field(default_factory=lambda: _env_float("PAPERD_BODY_TIMEOUT", 20.0))
     #: articles per batch before the pass commits its progress

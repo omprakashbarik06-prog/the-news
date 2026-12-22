@@ -101,6 +101,29 @@ class IngestPipeline:
 
     # -- public API -------------------------------------------------------
 
+    async def _ingest_sources(self, sources, *, since=None, limit=None):
+        """Every source in turn, inside a wall-clock budget.
+
+        They were tried concurrently. It does not work here: the session is a SQLAlchemy
+        Session on SQLite, and one session cannot serve six tasks at once - the run died
+        with "Can't operate on closed transaction inside context manager" on the first
+        batch. Making it work means a session per task and a write lock, which is a
+        bigger change than a timeout deserves.
+
+        So the sources stay sequential, and the budget is the guard that matters. A run
+        killed mid-fetch publishes nothing; a run that stops fetching still prints,
+        minus the feeds it had not reached, and names them in the report.
+        """
+        deadline = time.monotonic() + float(self.settings.ingest_budget_s or 0)
+        self.budget_skipped = []
+        results = []
+        for spec in sources:
+            if self.settings.ingest_budget_s and time.monotonic() >= deadline:
+                self.budget_skipped.append(getattr(spec, "key", str(spec)))
+                continue
+            results.append(await self._ingest_source(spec, since=since, limit=limit))
+        return results
+
     async def run(
         self,
         sources: Sequence[SourceSpec],
@@ -119,18 +142,21 @@ class IngestPipeline:
         self.fetcher = fetcher          # media capture reuses the same client
         self.fetcher = fetcher
         try:
-            for spec in sources:
-                result = await self._ingest_source(spec, since=since, limit=limit_per_source)
+            results = await self._ingest_sources(sources, since=since,
+                                                 limit=limit_per_source)
+            report.sources_skipped = len(self.budget_skipped)
+            if self.budget_skipped:
+                log.warning(
+                    "budget of %ss reached: %d source(s) not fetched this run: %s",
+                    self.settings.ingest_budget_s, len(self.budget_skipped),
+                    ", ".join(self.budget_skipped[:8])
+                    + (" ..." if len(self.budget_skipped) > 8 else ""))
+            for result in results:
                 report.per_source.append(result)
                 report.items_seen += result.items_seen
                 report.articles_new += result.articles_new
                 report.duplicates_skipped += result.duplicates
                 report.bodies_fetched += result.bodies_fetched
-                # The fetcher has counted these all along; nothing read the number.
-                # Set defensively: RunReport is a slotted dataclass, so a build whose
-                # contracts.py predates this counter would raise AttributeError and
-                # take the whole ingest down over a statistic. A missing field costs a
-                # number in the summary; it must never cost the run.
                 try:
                     report.blocked_by_robots = self.fetcher.blocked_by_robots
                 except AttributeError:

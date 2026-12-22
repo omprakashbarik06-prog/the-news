@@ -112,6 +112,10 @@ class RunReport:
     #: nothing ever read it, so a run could quietly lose pictures - or a whole source -
     #: and the only way to find out was to grep the log by hand.
     blocked_by_robots: int = 0
+    #: sources the wall-clock budget stopped before they were reached. Not failures -
+    #: a run that is killed mid-fetch loses the whole edition; one that stops early
+    #: loses the feeds it had not reached and still prints.
+    sources_skipped: int = 0
     per_source: list[SourceResult] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -121,4 +125,6 @@ class RunReport:
             f"dups={self.duplicates_skipped} bodies={self.bodies_fetched}"
             + (f" robots-blocked={self.blocked_by_robots}"
                if self.blocked_by_robots else "")
+            + (f" budget-skipped={self.sources_skipped}"
+               if self.sources_skipped else "")
         )
