@@ -20,10 +20,32 @@ import pathlib
 import yaml
 
 
+PIPELINE = pathlib.Path(".github/workflows/ingest.yml")
+
+
 def _steps() -> list[dict]:
-    wf = pathlib.Path(".github/workflows/ingest.yml")
-    data = yaml.safe_load(wf.read_text(encoding="utf-8"))
+    """The daily pipeline's steps.
+
+    This is not the CI workflow. ci.yml runs lint, tests and packaging on a push;
+    ingest.yml runs the newspaper at 06:00. They were once the same file by accident -
+    the CI workflow was copied over the pipeline - and the first thing that noticed was
+    this test, because nothing else runs on a push to say the paper had stopped.
+    """
+    data = yaml.safe_load(PIPELINE.read_text(encoding="utf-8"))
+    assert "ingest" in (data.get("jobs") or {}), (
+        f"{PIPELINE} does not define an ingest job - the daily pipeline has been "
+        f"replaced. jobs present: {list((data.get('jobs') or {}))}")
     return data["jobs"]["ingest"]["steps"]
+
+
+def test_the_pipeline_workflow_is_not_the_ci_workflow():
+    """ci.yml and ingest.yml are different jobs and must not become the same file."""
+    ci = pathlib.Path(".github/workflows/ci.yml")
+    if not ci.exists():
+        return
+    assert ci.read_text(encoding="utf-8") != PIPELINE.read_text(encoding="utf-8"), (
+        "ingest.yml and ci.yml are identical - the pipeline has been overwritten by "
+        "the CI workflow and the paper will not be built")
 
 
 def _run_text(step: dict) -> str:
