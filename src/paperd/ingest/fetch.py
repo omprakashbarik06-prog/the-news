@@ -117,6 +117,8 @@ class Fetcher:
         )
         self.request_count = 0
         self.blocked_by_robots = 0
+        #: refused by the host blocklist, not by robots
+        self.blocked_by_policy = 0
         #: how many requests were retried with a browser user-agent after a refusal
         self.ua_fallbacks = 0
         self._ua_fallback_hosts: set[str] = set()
@@ -172,6 +174,15 @@ class Fetcher:
         check_robots: bool = True,
     ) -> FetchResult:
         host = urlsplit(url).netloc.lower()
+        # A blocked host is refused BEFORE robots.txt and before any request, so it
+        # costs nothing - not a connection, not a pacing slot, not a log line per URL.
+        # Aggregators resolve to publisher hosts we never registered, so this has to be
+        # a host check rather than a missing feed.
+        bare = host.removeprefix("www.")
+        if any(bare == b or bare.endswith("." + b)
+               for b in getattr(self.settings, "blocked_hosts", ())):
+            self.blocked_by_policy += 1
+            raise FetchError(url, "host is blocked by policy", None, kind="blocked")
         # The user-agent is set per request, not only on the client, so the retry below
         # can swap it for one request without rebuilding the connection pool.
         req_headers = {"User-Agent": self.settings.user_agent, **(headers or {})}

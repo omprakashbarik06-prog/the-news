@@ -1,4 +1,15 @@
 version: 1
+
+# Hosts never fetched, whatever surfaces them. Aggregators resolve to publisher URLs we
+# never registered as a feed, so a blocklist has to sit at the fetcher, not at the source
+# list. Set with PAPERD_BLOCKED_HOSTS (comma separated); this is the default.
+#
+#   undercurrentnews.com   asks for a 60-second Crawl-delay and produced nothing in two
+#                          full runs - four minutes of the morning, no copy
+#   eyeonannapolis.net     asks for a 100-second Crawl-delay
+blocked_hosts:
+  - undercurrentnews.com
+  - eyeonannapolis.net
 defaults:
   language: en
   enabled: true

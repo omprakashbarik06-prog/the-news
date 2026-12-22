@@ -111,6 +111,19 @@ class Settings:
     #: at 150 so the remaining stages always have room.
     ingest_budget_s: int = field(
         default_factory=lambda: _env_int("PAPERD_INGEST_BUDGET_S", 9000))
+    #: Hosts never fetched, whatever surfaces them. Aggregators - Google News, GDELT,
+    #: Bing - resolve to publisher URLs we never registered as sources, so removing a
+    #: feed is not enough to stop one. undercurrentnews.com publishes a 60-second
+    #: Crawl-delay and produced nothing in two full runs: four minutes of the morning
+    #: spent waiting for a trade paper that never made the paper.
+    blocked_hosts: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            h.strip().lower()
+            for h in _env_str("PAPERD_BLOCKED_HOSTS",
+                         "undercurrentnews.com,eyeonannapolis.net").split(",")
+            if h.strip()
+        )
+    )
     #: How many SOURCES are ingested at once. Kept at 1: the session is a SQLAlchemy
     #: Session on SQLite and cannot serve concurrent tasks. Raise it only alongside a
     #: session-per-task change.

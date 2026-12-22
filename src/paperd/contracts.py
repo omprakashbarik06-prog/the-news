@@ -116,6 +116,9 @@ class RunReport:
     #: a run that is killed mid-fetch loses the whole edition; one that stops early
     #: loses the feeds it had not reached and still prints.
     sources_skipped: int = 0
+    #: URLs refused by the host blocklist. Not a failure - an editorial decision not to
+    #: ask that publisher for anything, applied before a single byte is sent.
+    blocked_by_policy: int = 0
     per_source: list[SourceResult] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -127,4 +130,6 @@ class RunReport:
                if self.blocked_by_robots else "")
             + (f" budget-skipped={self.sources_skipped}"
                if self.sources_skipped else "")
+            + (f" blocked-hosts={self.blocked_by_policy}"
+               if self.blocked_by_policy else "")
         )

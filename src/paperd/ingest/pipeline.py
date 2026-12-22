@@ -157,10 +157,11 @@ class IngestPipeline:
                 report.articles_new += result.articles_new
                 report.duplicates_skipped += result.duplicates
                 report.bodies_fetched += result.bodies_fetched
-                try:
-                    report.blocked_by_robots = self.fetcher.blocked_by_robots
-                except AttributeError:
-                    pass
+                for counter in ("blocked_by_robots", "blocked_by_policy"):
+                    try:
+                        setattr(report, counter, getattr(self.fetcher, counter))
+                    except AttributeError:
+                        pass
                 if result.status == "failed":
                     report.sources_failed += 1
                 log.info(
