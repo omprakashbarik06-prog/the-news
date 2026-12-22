@@ -277,13 +277,18 @@ def compose_page(number: int, section: str, copies: list[StoryCopy],
         furniture_pt += 10 if box.dateline else 0
         furniture_pt += 12 if box.byline else 0
         if text_pt > 0:
-            # _laid_out_height() is the copy's depth in ONE column. Column-inches for a
-            # span of N columns is that depth times N - plus the furniture, which also
-            # sits at the top of every column. The old formula multiplied the furniture
-            # by the span and left the copy at one column's worth, so every box was
-            # sized at roughly 1/N of what it needed: a two-column box got half its
-            # depth, a six-column lead a sixth. That is what the renderer clipped.
-            box.ci = (text_pt + furniture_pt) / 72.0 * box.cols
+            # _laid_out_height() returns the WHOLE copy's depth in one column, and it
+            # does not vary with the span: spread over N columns, each column holds
+            # 1/N of the text, so the copy's column-inches are the same number whatever
+            # the span. Only the furniture is span-dependent - the headline sits at the
+            # top of every column, so it costs its depth N times.
+            #
+            # Which makes the span the one thing this must not be computed without.
+            # compose_page assigns a provisional span from the slot; the packer decides
+            # the real one later, and a box re-spanned from one column to six kept a
+            # one-column ci and clipped by five columns' worth. _size_boxes() below runs
+            # again after packing, when the span is final.
+            box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * box.cols
 
     # Place the picture BEFORE packing. Adding it afterwards made the box outgrow the
     # row it had already been given, and the renderer clipped the end of the story.
@@ -1178,6 +1183,32 @@ def _packed_fill(pg: Page, capacity: float = FRAME_CI_PER_COLUMN) -> float:
     return min(100.0, 100.0 * bottom / capacity)
 
 
+def _size_boxes(boxes: list[Box]) -> None:
+    """Set each box's column-inches from its copy, using the span it actually got.
+
+    _laid_out_height() returns the whole copy's depth in one column and does not vary
+    with the span, so the copy's column-inches are span-independent. Only the furniture
+    is not: the headline sits at the top of every column and costs its depth N times.
+
+    Which makes the span the one thing this must not be computed without. compose_page
+    assigns a provisional span from the slot and the packer decides the real one later;
+    a box re-spanned from one column to six kept a one-column ci and clipped by five
+    columns' worth. This runs after packing, when the span is final.
+    """
+    for box in boxes:
+        text_pt = _laid_out_height(box.text, box.cols)
+        if text_pt <= 0:
+            continue
+        furniture_pt = headline_pt(float(box.size or 18), len(box.lines or [1]))
+        furniture_pt += 10 if box.dateline else 0
+        furniture_pt += 12 if box.byline else 0
+        # The drawer reserves DESCENT_PAD under the last line of every column, so the
+        # box must reserve it too - otherwise the copy fits by a hair and the last
+        # descender reaches into the story below, which the measure reports as a clip.
+        furniture_pt += DESCENT_PAD_PT
+        box.ci = text_pt / 72.0 + (furniture_pt / 72.0) * box.cols
+
+
 def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
                   grid: Grid | None = None,
                   design: Design | None = None) -> list[Page]:
@@ -1208,6 +1239,8 @@ def compose_fixed(pages: dict[int, tuple[str, list[StoryCopy]]], *,
             packed = _pack_columns(page.boxes, section, number, grid, design)
             if packed:
                 page.boxes = packed[0].boxes
+                # the span is final now, so the size can be too
+                _size_boxes(page.boxes)
                 # a fixed page cannot grow: what the packer spilled onto a second
                 # page is copy this page could not hold, and it is reported rather
                 # than quietly printed over the margin

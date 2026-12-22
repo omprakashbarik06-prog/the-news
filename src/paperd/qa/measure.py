@@ -172,12 +172,19 @@ def measure_box(box: dict, design, *, leading: float | None = None) -> BoxMeasur
                     remaining = ([rest] if rest is not None else []) + remaining[1:]
                 break
 
-    # whatever did not fit: its height is the overflow
-    overflow = 0.0
+    # How much did NOT fit, not how tall the leftover is.
+    #
+    # The old line summed the full height of every paragraph the flow could not place
+    # and called that the overflow. A box with 52 points of slack and one 22-point
+    # paragraph left over was therefore reported as clipping - and the gate refused the
+    # edition for copy that fitted comfortably. Measured on a real box: 5,898 points
+    # used of 5,950 available, and the gate called it 0.31 in over.
+    leftover = 0.0
     for item in remaining:
         para = Paragraph(item, style) if isinstance(item, str) else item
         _, h = para.wrap(sub_w, 100_000)
-        overflow += h
+        leftover += h
+    overflow = max(0.0, used_body + leftover - avail_body * cols)
 
     # The copy fills `cols` columns, so the box's capacity is the column height times
     # the span. Comparing total used height against ONE column's height is what made
