@@ -88,9 +88,27 @@ jobs:
           # allocator wants four length bands per page to choose from, so the pool has
           # to be deeper or the short bands come up empty.
           LIMIT: ${{ github.event.inputs.limit }}
+        # --no-body: the cheap pass. Feeds only, bodies deferred to the next step.
+        #
+        # Fetching article pages inside this loop cost 43 of the 87 minutes, because a
+        # body is one request per article and the per-host courtesy delay is two
+        # seconds: 1,018 bodies, 2.55 s each, one after another. The bodies stage below
+        # fetches the same pages twelve at a time across different publishers, where the
+        # per-host delay no longer serialises anything.
         run: |
           paperd ingest --since "${SINCE:-$EXPORT_WINDOW}" \
-                        --limit "${LIMIT:-200}" --json
+                        --limit "${LIMIT:-200}" --no-body --json
+
+      - name: Fetch article pages - twelve at a time
+        # Stage 1b. The same pages the ingest used to fetch one by one, now fetched
+        # concurrently: `concurrency` workers over batches, each still honouring
+        # robots.txt and the two-second per-host delay. Different publishers overlap;
+        # the same publisher still waits its turn, which is the rule.
+        continue-on-error: true
+        env:
+          SINCE: ${{ github.event.inputs.since }}
+        run: |
+          paperd bodies --since "${SINCE:-$EXPORT_WINDOW}" --limit 3000
 
       - name: Fetch pictures for stories already stored
         run: paperd media --limit 2000
